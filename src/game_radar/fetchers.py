@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import re
+import time
 from typing import Any
 
 import httpx
@@ -123,6 +124,15 @@ def translate_steam_rating(rating_text: str | None) -> str:
     return RATING_ZH_MAP.get(rating_text, rating_text)
 
 
+def _get_with_429_retry(client: httpx.Client, url: str, params: dict[str, Any]) -> httpx.Response:
+    """Perform GET with one short retry on HTTP 429 rate-limit."""
+    resp = client.get(url, params=params)
+    if resp.status_code == 429:
+        time.sleep(0.8)
+        resp = client.get(url, params=params)
+    return resp
+
+
 def _batch_fetch_historical_lows(client: httpx.Client, game_ids: list[str]) -> dict[str, float]:
     """Batch-fetch cheapestPriceEver for up to N CheapShark gameIDs (25 per call)."""
     lows: dict[str, float] = {}
@@ -130,7 +140,7 @@ def _batch_fetch_historical_lows(client: httpx.Client, game_ids: list[str]) -> d
     for i in range(0, len(unique_ids), 25):
         chunk = unique_ids[i : i + 25]
         try:
-            resp = client.get(CHEAPSHARK_GAMES_URL, params={"ids": ",".join(chunk)})
+            resp = _get_with_429_retry(client, CHEAPSHARK_GAMES_URL, {"ids": ",".join(chunk)})
             if resp.status_code == 200:
                 data = resp.json()
                 if isinstance(data, dict):
@@ -170,9 +180,10 @@ def fetch_steam_specials_expanded(
         cs_desc = "0" if desc else "1"
 
     with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
-        resp = client.get(
+        resp = _get_with_429_retry(
+            client,
             CHEAPSHARK_DEALS_URL,
-            params={
+            {
                 "storeID": "1",
                 "onSale": "1",
                 "steamRating": "75",
