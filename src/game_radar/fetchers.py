@@ -369,9 +369,11 @@ def _enrich_app_ratings_and_lows(
 
 
 STEAM_GENRE_TAGS = {
+    "online_coop": "3843",
+    "party": "7178",
+    "coop": "1685",
     "rpg": "122",
     "action": "19",
-    "coop": "1685",
     "indie": "492",
     "strategy": "9",
 }
