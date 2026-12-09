@@ -342,7 +342,7 @@ def _enrich_app_ratings_and_lows(
             pass
         return aid, None
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         for aid, first_deal in pool.map(_lookup_one, target_ids):
             if first_deal:
                 deal_info[aid] = first_deal
