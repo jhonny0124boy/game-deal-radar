@@ -246,9 +246,12 @@ def search_steam_candidates(query: str, limit: int = 5, timeout: float = 10.0) -
                             "id": app_id,
                             "name": it.get("name", ""),
                             "price_twd": final_twd,
-                            "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
-                            if app_id
-                            else it.get("tiny_image"),
+                            "image": it.get("tiny_image")
+                            or (
+                                f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
+                                if app_id
+                                else None
+                            ),
                         }
                     )
                 return results
