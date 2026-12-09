@@ -1,5 +1,6 @@
 """Free public API fetchers for Steam/Epic prices (CheapShark) and Epic weekly free games."""
 
+import json
 from typing import Any
 
 import httpx
@@ -278,22 +279,21 @@ STEAM_TOP_SELLERS_TW_URL = (
 def fetch_steam_top_sellers_tw(limit: int = 30, timeout: float = 15.0) -> list[dict[str, Any]]:
     """Fetch official Steam Taiwan Top Sellers chart (ranked by revenue, matching store.steampowered.com/charts/topselling/TW)."""
     try:
+        input_payload = {
+            "country_code": "TW",
+            "context": {"language": "tchinese", "country_code": "TW"},
+            "data_request": {"include_assets": True, "include_basic_info": True},
+            "page_count": limit,
+        }
         with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
             resp = client.get(
                 STEAM_TOP_SELLERS_TW_URL,
-                params={
-                    "country_code": "TW",
-                    "context.language": "tchinese",
-                    "context.country_code": "TW",
-                    "data_request.include_assets": "true",
-                    "data_request.include_basic_info": "true",
-                    "page_count": str(limit),
-                },
+                params={"input_json": json.dumps(input_payload)},
             )
             if resp.status_code == 200:
                 ranks = resp.json().get("response", {}).get("ranks") or []
                 items: list[dict[str, Any]] = []
-                for entry in ranks[:limit]:
+                for idx, entry in enumerate(ranks[:limit], start=1):
                     item = entry.get("item") or {}
                     app_id = item.get("appid") or item.get("id")
                     if not app_id:
@@ -304,7 +304,7 @@ def fetch_steam_top_sellers_tw(limit: int = 30, timeout: float = 15.0) -> list[d
                     discount_pct = int(best_opt.get("discount_pct") or 0)
                     items.append(
                         {
-                            "rank": entry.get("rank"),
+                            "rank": entry.get("rank") or idx,
                             "id": app_id,
                             "name": item.get("name", "Unknown"),
                             "discount_pct": discount_pct,
@@ -318,8 +318,11 @@ def fetch_steam_top_sellers_tw(limit: int = 30, timeout: float = 15.0) -> list[d
                     return items
     except Exception:
         pass
-    # Safe fallback to featuredcategories top_sellers
-    return fetch_steam_charts(limit=limit)["top_sellers"]
+    # Safe fallback to featuredcategories top_sellers (with rank numbers)
+    fallback = fetch_steam_charts(limit=limit)["top_sellers"]
+    for idx, g in enumerate(fallback, start=1):
+        g["rank"] = idx
+    return fallback
 
 
 def fetch_steam_charts(limit: int = 30, timeout: float = 15.0) -> dict[str, list[dict[str, Any]]]:
