@@ -443,6 +443,8 @@ def fetch_steam_specials_by_genre(
         e = enrich_map.get(app_id)
         final_twd = p["final_price_twd"] if p else None
         hist_twd = e["historical_low_twd"] if e else None
+        if hist_twd is not None and final_twd is not None and final_twd > 0:
+            hist_twd = min(hist_twd, final_twd)
         is_hist_low = (
             final_twd is not None
             and final_twd > 0
