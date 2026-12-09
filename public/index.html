@@ -478,7 +478,6 @@
       chartLoading: false,
       maxPrice: 0,
       sortBy: "default",
-      showCount: { top: 20 },
       chartInstance: null,
     };
 
@@ -952,10 +951,6 @@
           }
         };
       });
-      if ($("sortDirBtn")) $("sortDirBtn").onclick = () => {
-        state.sortDir = state.sortDir === "desc" ? "asc" : "desc";
-        render();
-      };
       if ($("loadMoreBtn")) $("loadMoreBtn").onclick = async () => {
         $("loadMoreBtn").disabled = true;
         $("loadMoreBtn").textContent = "載入下一頁中...";
