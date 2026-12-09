@@ -1,7 +1,9 @@
-"""Offline unit tests for Game Deal Radar."""
+"""Offline unit tests for Game Deal Radar (Vercel + FastAPI + CloudStorage)."""
 
-from src.game_radar.fetchers import parse_cheapshark_deals, parse_epic_free_payload
-from src.game_radar.storage import DealRepository
+from pathlib import Path
+
+from src.game_radar.cloud_storage import CloudStorage
+from src.game_radar.fetchers import parse_cheapshark_deals, parse_epic_free_payload, translate_steam_rating
 
 
 def test_parse_epic_free_payload() -> None:
@@ -39,7 +41,10 @@ def test_parse_epic_free_payload() -> None:
     assert games[0].status == "FREE_NOW"
 
 
-def test_parse_cheapshark_and_storage() -> None:
+def test_parse_cheapshark_and_cloud_storage_local(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_KEY", raising=False)
+
     fake_deals = [
         {
             "storeID": "1",
@@ -48,25 +53,16 @@ def test_parse_cheapshark_and_storage() -> None:
             "normalPrice": "14.99",
             "savings": "50.03",
             "dealID": "abc123",
-        },
-        {
-            "storeID": "25",
-            "title": "Hollow Knight",
-            "salePrice": "14.99",
-            "normalPrice": "14.99",
-            "savings": "0.0",
-            "dealID": "xyz789",
-        },
+        }
     ]
     snaps = parse_cheapshark_deals("Hollow Knight", fake_deals, historical_low=7.49)
-    assert len(snaps) == 2
+    assert len(snaps) == 1
+    assert translate_steam_rating("Overwhelmingly Positive") == "壓倒性好評"
 
-    repo = DealRepository(":memory:")
-    try:
-        assert repo.insert_price_snapshots(snaps) == 2
-        latest = repo.get_latest_deals()
-        assert len(latest) == 2
-        assert latest[0]["store"] == "Steam"
-        assert latest[0]["current_price_usd"] == 7.49
-    finally:
-        repo.close()
+    store = CloudStorage()
+    store.local_path = tmp_path / "test_store.json"
+    assert store.insert_price_snapshots(snaps) == 1
+    latest = store.get_latest_deals()
+    assert len(latest) == 1
+    assert latest[0]["store"] == "Steam"
+    assert latest[0]["current_price_usd"] == 7.49

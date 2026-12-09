@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Game Deal Radar — Steam &amp; Epic 遊戲特價情報</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-page: #F7F8FA;
+      --bg-card: #FFFFFF;
+      --bg-muted: #F0F2F6;
+      --text-primary: #172033;
+      --text-secondary: #7B8494;
+      --brand-primary: #3157A4;
+      --brand-hover: #254785;
+      --brand-soft: #EEF3FC;
+      --discount-green: #16A36A;
+      --discount-bg: #E8F7EF;
+      --border: #E5E8EF;
+      --danger: #E05252;
+      --radius-card: 12px;
+      --radius-btn: 8px;
+      --shadow-sm: 0 1px 3px rgba(23, 32, 51, 0.05);
+      --shadow-hover: 0 8px 20px rgba(23, 32, 51, 0.08);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 260px;
+      flex-shrink: 0;
+      background: var(--bg-card);
+      border-right: 1px solid var(--border);
+      padding: 1.25rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .brand-title { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px; }
+    .nav-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+      margin: 0.5rem 0 0.25rem 0.5rem;
+    }
+    .nav-list { display: flex; flex-direction: column; gap: 0.25rem; }
+    .nav-item {
+      border: none;
+      background: transparent;
+      text-align: left;
+      padding: 0.65rem 0.85rem;
+      border-radius: var(--radius-btn);
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .nav-item:hover { background: var(--bg-muted); color: var(--text-primary); }
+    .nav-item.active { background: var(--brand-soft); color: var(--brand-primary); font-weight: 700; }
+
+    .storage-pill {
+      margin-top: auto;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      background: var(--bg-muted);
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    /* Main Content */
+    .main {
+      flex: 1;
+      min-width: 0;
+      padding: 1.75rem 2.25rem 3rem;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    /* Buttons & Inputs */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      height: 40px;
+      padding: 0 0.9rem;
+      border-radius: var(--radius-btn);
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      white-space: nowrap;
+      border: 1px solid transparent;
+      transition: all 0.16s ease;
+    }
+    .btn-primary { background: var(--brand-primary); color: #fff; }
+    .btn-primary:hover { background: var(--brand-hover); }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-secondary { background: var(--bg-card); color: var(--text-primary); border-color: var(--border); }
+    .btn-secondary:hover { background: var(--bg-muted); border-color: #CBD5E1; }
+    .btn-danger-ghost { background: var(--bg-card); color: var(--text-secondary); border-color: var(--border); }
+    .btn-danger-ghost:hover { color: var(--danger); border-color: #FECACA; background: #FEF2F2; }
+    .btn-full { width: 100%; }
+
+    .input, .select {
+      height: 40px;
+      padding: 0 0.85rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-btn);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      font-size: 0.9rem;
+      outline: none;
+    }
+    .input:focus, .select:focus {
+      border-color: var(--brand-primary);
+      box-shadow: 0 0 0 2px rgba(49, 87, 164, 0.15);
+    }
+
+    /* Toolbar */
+    .toolbar {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 1rem 1.15rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+      margin-bottom: 1.25rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .toolbar-group { display: flex; gap: 0.5rem; flex: 1; min-width: 240px; }
+    .toolbar-group .input { flex: 1; }
+
+    /* Section Header */
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .section-title { font-size: 1.2rem; font-weight: 800; display: flex; align-items: center; gap: 0.5rem; }
+    .badge {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--bg-muted);
+      color: var(--brand-primary);
+    }
+    .badge-epic { background: #172033; color: #fff; border-radius: 6px; }
+    .badge-green { background: var(--discount-bg); color: var(--discount-green); }
+    .filter-bar { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+    .check-label { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+
+    /* Game Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1rem;
+    }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 0.85rem;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-hover);
+      border-color: #CBD5E1;
+    }
+    .cover {
+      width: 100%;
+      aspect-ratio: 460 / 215;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--bg-muted);
+      border: 1px solid var(--border);
+      margin-bottom: 0.6rem;
+    }
+    .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .game-title {
+      font-size: 0.94rem;
+      font-weight: 700;
+      line-height: 1.35;
+      height: 2.55rem;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      margin-bottom: 0.4rem;
+    }
+    .price-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      min-height: 1.8rem;
+      margin-bottom: 0.25rem;
+    }
+    .price-sale { font-size: 1.05rem; font-weight: 800; color: var(--discount-green); }
+    .price-normal { font-size: 1.05rem; font-weight: 800; color: var(--text-primary); }
+    .discount-pill {
+      background: var(--discount-bg);
+      color: var(--discount-green);
+      font-size: 0.76rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+    .price-orig { font-size: 0.78rem; color: var(--text-secondary); text-decoration: line-through; }
+    .hist-low-pill {
+      background: #FFF4ED;
+      color: #C2410C;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .meta-line {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      min-height: 1.25rem;
+      margin-bottom: 0.6rem;
+    }
+    .card-actions {
+      margin-top: auto;
+      display: flex;
+      gap: 0.45rem;
+    }
+    .card-actions .btn-grow { flex: 1; }
+
+    /* Watchlist Edit Table */
+    .table-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 0.8rem 1rem; border-bottom: 1px solid var(--border); text-align: left; font-size: 0.9rem; }
+    th { background: var(--bg-muted); font-weight: 700; color: var(--text-secondary); font-size: 0.8rem; }
+
+    /* Empty & Loading */
+    .empty-box {
+      background: var(--bg-card);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius-card);
+      padding: 2rem;
+      text-align: center;
+      color: var(--text-secondary);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 1rem;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--bg-card);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 580px;
+      padding: 1.25rem 1.5rem;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.18);
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      right: 1.25rem;
+      bottom: 1.25rem;
+      background: #172033;
+      color: #fff;
+      padding: 0.75rem 1.15rem;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 60;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Responsive */
+    @media (max-width: 1200px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 900px) {
+      body { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; position: static; border-right: none; border-bottom: 1px solid var(--border); }
+      .nav-list { flex-direction: row; flex-wrap: wrap; }
+      .main { padding: 1.25rem 1rem 2rem; }
+      .grid, .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .grid, .grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="42" height="42" fill="none">
+        <rect x="1" y="1" width="46" height="46" rx="12" fill="#EEF3FC" stroke="#DCE5F7" stroke-width="1.5"/>
+        <path d="M 31 12.2 A 14 14 0 1 0 38 24 H 25.5" stroke="#3157A4" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M 24 16.5 A 7.5 7.5 0 0 0 16.5 24" stroke="#3157A4" stroke-opacity="0.32" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="35.5" cy="12.5" r="4" fill="#16A36A"/>
+      </svg>
+      <div>
+        <div class="brand-title">Game Deal Radar</div>
+        <div class="brand-sub">遊戲特價與限免情報</div>
+      </div>
+    </div>
+
+    <button id="syncBtn" class="btn btn-primary btn-full">同步最新資料</button>
+
+    <div class="nav-label">NAVIGATION</div>
+    <nav class="nav-list">
+      <button class="nav-item active" data-page="watchlist">📦 Steam 追蹤清單</button>
+      <button class="nav-item" data-page="epic">🎁 Epic 每週限免</button>
+      <button class="nav-item" data-page="top">🏆 Steam 台灣熱門榜</button>
+      <button class="nav-item" data-page="specials">💸 Steam 特價總覽</button>
+      <button class="nav-item" data-page="edit">⚙️ 編輯追蹤清單</button>
+    </nav>
+
+    <div id="storagePill" class="storage-pill">連線中...</div>
+  </aside>
+
+  <main class="main" id="appRoot">
+    <div class="empty-box">載入中...</div>
+  </main>
+
+  <!-- History Modal -->
+  <div class="modal-backdrop" id="historyModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="historyTitle">歷史價格走勢</h3>
+        <button class="btn btn-secondary" onclick="closeHistory()">關閉</button>
+      </div>
+      <canvas id="historyChart" height="220"></canvas>
+      <p id="historyHint" style="margin-top:0.75rem;font-size:0.8rem;color:var(--text-secondary);"></p>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const state = {
+      page: "watchlist",
+      fxRate: 32.5,
+      storageMode: "local",
+      watchlist: [],
+      deals: [],
+      epicFree: [],
+      topSellers: null,
+      specials: null,
+      search: "",
+      onlySale: false,
+      sortBy: "default",
+      showCount: { top: 12, specials: 12 },
+      chartInstance: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const toTwd = (usd) => Math.round(Number(usd || 0) * state.fxRate);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+    function showToast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        ...opts,
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+
+    async function loadBootstrap() {
+      const data = await api("/api/bootstrap");
+      state.fxRate = data.fx_rate || 32.5;
+      state.storageMode = data.storage_mode || "local";
+      state.watchlist = data.watchlist || [];
+      state.deals = data.deals || [];
+      state.epicFree = data.epic_free || [];
+      $("storagePill").textContent =
+        state.storageMode === "supabase" ? "☁️ Supabase 雲端永久儲存" : "💾 本地暫存模式";
+      render();
+    }
+
+    async function syncAll() {
+      const btn = $("syncBtn");
+      btn.disabled = true;
+      btn.textContent = "同步中...";
+      try {
+        const res = await api("/api/sync", { method: "POST" });
+        await loadBootstrap();
+        showToast(`同步完成！Steam ${res.deals_saved} 筆、Epic ${res.epic_free_saved} 筆`);
+      } catch (e) {
+        showToast("同步失敗：" + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "同步最新資料";
+      }
+    }
+
+    async function addGame(title) {
+      const clean = title.trim();
+      if (!clean) return;
+      await api("/api/watchlist", { method: "POST", body: JSON.stringify({ title: clean, enabled: true }) });
+      await loadBootstrap();
+      showToast(`已加入「${clean}」，點左側同步即可更新價格`);
+    }
+
+    async function toggleGame(title, enabled) {
+      await api("/api/watchlist", { method: "POST", body: JSON.stringify({ title, enabled }) });
+      await loadBootstrap();
+      showToast(enabled ? `已啟用追蹤「${title}」` : `已暫停追蹤「${title}」`);
+    }
+
+    async function deleteGame(title) {
+      await api(`/api/watchlist?title=${encodeURIComponent(title)}`, { method: "DELETE" });
+      await loadBootstrap();
+      showToast(`已移除「${title}」`);
+    }
+
+    async function openHistory(title) {
+      $("historyTitle").textContent = `📈 ${title} — 歷史價格（NT$）`;
+      $("historyModal").classList.add("open");
+      $("historyHint").textContent = "載入中...";
+      const data = await api(`/api/history?title=${encodeURIComponent(title)}`);
+      const pts = data.points || [];
+      if (state.chartInstance) state.chartInstance.destroy();
+      const ctx = $("historyChart").getContext("2d");
+      state.chartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: pts.map((p) => p.time),
+          datasets: [{
+            label: "價格 (NT$)",
+            data: pts.map((p) => p.price_twd),
+            borderColor: "#3157A4",
+            backgroundColor: "rgba(49, 87, 164, 0.1)",
+            fill: true,
+            tension: 0.25,
+          }],
+        },
+        options: { responsive: true, plugins: { legend: { display: false } } },
+      });
+      $("historyHint").textContent = pts.length <= 1 ? "目前僅有 1 筆快照，之後每次同步都會自動累積成走勢圖。" : `共 ${pts.length} 筆歷史紀錄。`;
+    }
+
+    function closeHistory() { $("historyModal").classList.remove("open"); }
+
+    async function ensureChartLoaded(kind) {
+      if (kind === "top" && !state.topSellers) {
+        $("appRoot").innerHTML = '<div class="empty-box">正在載入 Steam 台灣熱門暢銷榜...</div>';
+        const res = await api("/api/charts/top-sellers");
+        state.topSellers = res.items || [];
+        render();
+      } else if (kind === "specials" && !state.specials) {
+        $("appRoot").innerHTML = '<div class="empty-box">正在載入 60 款 Steam 特價遊戲（含史低與好評）...</div>';
+        const res = await api("/api/charts/specials");
+        state.specials = res.items || [];
+        render();
+      }
+    }
+
+    function renderWatchlistPage() {
+      let list = state.deals.filter((d) =>
+        !state.search.trim() ||
+        d.matched_title.toLowerCase().includes(state.search.toLowerCase()) ||
+        d.query_title.toLowerCase().includes(state.search.toLowerCase())
+      );
+      if (state.onlySale) list = list.filter((d) => d.discount_pct > 0);
+      if (state.sortBy === "discount") list.sort((a, b) => b.discount_pct - a.discount_pct);
+      if (state.sortBy === "price") list.sort((a, b) => a.current_price_usd - b.current_price_usd);
+
+      const cards = list.map((d) => {
+        const cur = toTwd(d.current_price_usd);
+        const norm = toTwd(d.normal_price_usd);
+        const hist = d.historical_low_usd != null ? toTwd(d.historical_low_usd) : null;
+        const isLow = hist != null && cur <= hist + 5;
+        return `
+          <div class="card">
+            <div class="cover">${d.thumb_url ? `<img src="${esc(d.thumb_url)}" alt="${esc(d.matched_title)}" loading="lazy"/>` : ""}</div>
+            <div class="game-title" title="${esc(d.matched_title)}">${esc(d.matched_title)}</div>
+            <div class="price-row">
+              ${d.discount_pct > 0
+                ? `<span class="price-sale">NT$ ${cur.toLocaleString()}</span><span class="discount-pill">-${d.discount_pct}%</span><span class="price-orig">NT$ ${norm.toLocaleString()}</span>`
+                : `<span class="price-normal">NT$ ${cur.toLocaleString()}</span><span style="font-size:0.78rem;color:var(--text-secondary)">原價</span>`
+              }
+            </div>
+            <div class="meta-line">歷史最低：${hist != null ? `NT$ ${hist.toLocaleString()}` : "查無紀錄"} ${isLow ? '<span class="hist-low-pill">🔥 史低</span>' : ""}</div>
+            <div class="card-actions">
+              ${d.deal_url ? `<a class="btn btn-primary btn-grow" href="${esc(d.deal_url)}" target="_blank">前往購買</a>` : ""}
+              <button class="btn btn-secondary" onclick="openHistory('${esc(d.query_title).replace(/'/g, "\\'")}')">📈</button>
+              <button class="btn btn-danger-ghost" onclick="deleteGame('${esc(d.query_title).replace(/'/g, "\\'")}')">🗑️</button>
+            </div>
+          </div>`;
+      }).join("");
+
+      return `
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <input class="input" id="searchInput" placeholder="🔍 搜尋已追蹤遊戲（中/英文）..." value="${esc(state.search)}" />
+          </div>
+          <div class="toolbar-group">
+            <input class="input" id="addInput" placeholder="➕ 新增追蹤遊戲（例如：艾爾登法環、Wallpaper Engine）" />
+            <button class="btn btn-primary" id="addBtn">加入清單</button>
+          </div>
+        </div>
+        <div class="section-head">
+          <div class="section-title">Steam 追蹤清單 <span class="badge">${list.length} 款</span></div>
+          <div class="filter-bar">
+            <label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>
+            <select class="select" id="sortSel">
+              <option value="default" ${state.sortBy==="default"?"selected":""}>預設排序</option>
+              <option value="discount" ${state.sortBy==="discount"?"selected":""}>折扣由高到低</option>
+              <option value="price" ${state.sortBy==="price"?"selected":""}>價格由低到高</option>
+            </select>
+          </div>
+        </div>
+        ${list.length ? `<div class="grid">${cards}</div>` : `<div class="empty-box">目前沒有符合的遊戲，請點擊左側「同步最新資料」或在上方新增遊戲。</div>`}
+      `;
+    }
+
+    function renderEpicPage() {
+      const freeNow = state.epicFree.filter((g) => g.status === "FREE_NOW");
+      const upcoming = state.epicFree.filter((g) => g.status === "UPCOMING");
+      const cardHtml = (g, isNow) => `
+        <div class="card">
+          <div class="cover">${g.thumb_url ? `<img src="${esc(g.thumb_url)}" alt="${esc(g.title)}" loading="lazy"/>` : ""}</div>
+          <div style="margin-bottom:0.35rem;"><span class="badge ${isNow ? "badge-green" : ""}">${isNow ? "本週免費領取" : "即將免費"}</span></div>
+          <div class="game-title">${esc(g.title)}</div>
+          <div class="meta-line">${isNow ? (g.end_date ? `截止日期：${esc(g.end_date.slice(0,10))}` : "") : (g.start_date ? `開放領取：${esc(g.start_date.slice(0,10))}` : "")}</div>
+          <div class="card-actions">
+            ${g.store_url ? `<a class="btn ${isNow ? "btn-primary" : "btn-secondary"} btn-full" href="${esc(g.store_url)}" target="_blank">${isNow ? "前往 Epic 免費領取" : "前往 Epic 商店頁"}</a>` : ""}
+          </div>
+        </div>`;
+
+      return `
+        <div class="section-head">
+          <div class="section-title">本週限時免費領取 <span class="badge">${freeNow.length} 款</span> <span class="badge badge-epic">EPIC GAMES</span></div>
+        </div>
+        ${freeNow.length ? `<div class="grid grid-3">${freeNow.map((g) => cardHtml(g, true)).join("")}</div>` : `<div class="empty-box">尚未同步到本週限免資料，請點左側「同步最新資料」。</div>`}
+        <div style="height:1.5rem"></div>
+        <div class="section-head">
+          <div class="section-title">下週限免預告 <span class="badge">${upcoming.length} 款</span></div>
+        </div>
+        ${upcoming.length ? `<div class="grid grid-3">${upcoming.map((g) => cardHtml(g, false)).join("")}</div>` : `<div class="empty-box">目前沒有下週預告資料。</div>`}
+      `;
+    }
+
+    function renderChartPage(kind) {
+      const raw = kind === "top" ? (state.topSellers || []) : (state.specials || []);
+      let list = raw.filter((g) => !state.onlySale || (g.discount_pct || 0) > 0);
+      if (state.sortBy === "discount") list.sort((a, b) => (b.discount_pct || 0) - (a.discount_pct || 0));
+      if (state.sortBy === "price") list.sort((a, b) => (a.final_price_twd || 0) - (b.final_price_twd || 0));
+      if (state.sortBy === "rating") list.sort((a, b) => (b.rating_pct || 0) - (a.rating_pct || 0));
+
+      const tracked = new Set(state.watchlist.map((w) => w.title.toLowerCase()));
+      const showN = state.showCount[kind];
+      const visible = list.slice(0, showN);
+
+      const cards = visible.map((g) => {
+        const isTracked = tracked.has(g.name.toLowerCase());
+        const meta = [];
+        if (g.rating_pct) meta.push(`👍 ${g.rating_pct}% ${g.rating_zh || ""}`);
+        if (g.historical_low_twd != null) meta.push(`史低 NT$ ${g.historical_low_twd.toLocaleString()}`);
+        return `
+          <div class="card">
+            <div class="cover">${g.image ? `<img src="${esc(g.image)}" alt="${esc(g.name)}" loading="lazy"/>` : ""}</div>
+            <div class="game-title" title="${esc(g.name)}">${esc(g.name)}</div>
+            <div class="price-row">
+              ${g.final_price_twd === 0
+                ? `<span class="price-sale">免費遊玩</span>`
+                : g.discount_pct > 0
+                  ? `<span class="price-sale">NT$ ${g.final_price_twd.toLocaleString()}</span><span class="discount-pill">-${g.discount_pct}%</span><span class="price-orig">NT$ ${g.original_price_twd.toLocaleString()}</span>${g.is_hist_low ? '<span class="hist-low-pill">🔥 史低</span>' : ""}`
+                  : `<span class="price-normal">NT$ ${g.final_price_twd.toLocaleString()}</span>`
+              }
+            </div>
+            <div class="meta-line">${meta.join(" · ") || "&nbsp;"}</div>
+            <div class="card-actions">
+              ${g.url ? `<a class="btn btn-secondary btn-grow" href="${esc(g.url)}" target="_blank">Steam 商店</a>` : ""}
+              ${isTracked
+                ? `<button class="btn btn-secondary" disabled>✓ 已追蹤</button>`
+                : `<button class="btn btn-primary" onclick="addGame('${esc(g.name).replace(/'/g, "\\'")}')">➕ 追蹤</button>`
+              }
+            </div>
+          </div>`;
+      }).join("");
+
+      return `
+        <div class="section-head">
+          <div class="section-title">
+            ${kind === "top" ? "Steam 台灣熱門暢銷榜" : "Steam 特價遊戲總覽"}
+            <span class="badge">${list.length} 款</span>
+            ${kind === "specials" ? '<span class="badge badge-green">含史低與好評</span>' : ""}
+          </div>
+          <div class="filter-bar">
+            <label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>
+            <select class="select" id="sortSel">
+              <option value="default" ${state.sortBy==="default"?"selected":""}>預設排序</option>
+              <option value="discount" ${state.sortBy==="discount"?"selected":""}>折扣由高到低</option>
+              <option value="price" ${state.sortBy==="price"?"selected":""}>價格由低到高</option>
+              <option value="rating" ${state.sortBy==="rating"?"selected":""}>好評率由高到低</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid">${cards}</div>
+        ${showN < list.length ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">⬇️ 顯示更多（目前 ${showN} / ${list.length}）</button></div>` : ""}
+      `;
+    }
+
+    function renderEditPage() {
+      const rows = state.watchlist.map((w) => `
+        <tr>
+          <td style="width:90px"><input type="checkbox" ${w.enabled ? "checked" : ""} onchange="toggleGame('${esc(w.title).replace(/'/g, "\\'")}', this.checked)"/></td>
+          <td><strong>${esc(w.title)}</strong></td>
+          <td style="width:100px"><button class="btn btn-danger-ghost" onclick="deleteGame('${esc(w.title).replace(/'/g, "\\'")}')">刪除</button></td>
+        </tr>`).join("");
+      return `
+        <div class="section-head">
+          <div class="section-title">編輯追蹤遊戲清單 <span class="badge">${state.watchlist.length} 款</span></div>
+        </div>
+        <div class="table-card">
+          <table>
+            <thead><tr><th>啟用追蹤</th><th>遊戲名稱</th><th>操作</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="3" style="text-align:center;color:var(--text-secondary)">尚無追蹤遊戲</td></tr>'}</tbody>
+          </table>
+        </div>`;
+    }
+
+    function render() {
+      const root = $("appRoot");
+      if (state.page === "watchlist") root.innerHTML = renderWatchlistPage();
+      else if (state.page === "epic") root.innerHTML = renderEpicPage();
+      else if (state.page === "top") root.innerHTML = renderChartPage("top");
+      else if (state.page === "specials") root.innerHTML = renderChartPage("specials");
+      else if (state.page === "edit") root.innerHTML = renderEditPage();
+
+      // Bind dynamic controls
+      if ($("searchInput")) $("searchInput").oninput = (e) => { state.search = e.target.value; render(); };
+      if ($("addBtn")) $("addBtn").onclick = () => addGame($("addInput").value);
+      if ($("saleOnlyChk")) $("saleOnlyChk").onchange = (e) => { state.onlySale = e.target.checked; render(); };
+      if ($("sortSel")) $("sortSel").onchange = (e) => { state.sortBy = e.target.value; render(); };
+      if ($("loadMoreBtn")) $("loadMoreBtn").onclick = () => {
+        state.showCount[state.page] += 12;
+        render();
+      };
+    }
+
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.onclick = async () => {
+        document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.page = btn.dataset.page;
+        state.onlySale = false;
+        state.sortBy = "default";
+        if (state.page === "top" || state.page === "specials") {
+          await ensureChartLoaded(state.page);
+        } else {
+          render();
+        }
+      };
+    });
+
+    $("syncBtn").onclick = syncAll;
+    loadBootstrap();
+  </script>
+</body>
+</html>
