@@ -837,10 +837,15 @@
             ["online_coop", "線上合作"],
             ["party", "派對歡樂"],
             ["coop", "多人合作"],
+            ["horror", "恐怖"],
+            ["survival", "生存"],
+            ["open_world", "開放世界"],
+            ["roguelike", "類 Rogue"],
             ["rpg", "RPG"],
             ["action", "動作"],
             ["indie", "獨立遊戲"],
             ["strategy", "策略"],
+            ["simulation", "模擬"],
           ].map(([val, label]) => `<button class="genre-pill ${state.genre === val ? "active" : ""}" data-genre="${val}">${label}</button>`).join("")}
         </div>` : "";
 

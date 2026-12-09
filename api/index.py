@@ -10,7 +10,7 @@ ROOT_DIR = str(Path(__file__).resolve().parents[1])
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -157,22 +157,25 @@ def search_games(q: str = Query(..., min_length=1)) -> dict[str, Any]:
 
 
 @router.get("/charts/top-sellers")
-def charts_top_sellers() -> dict[str, Any]:
+def charts_top_sellers(response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "public, s-maxage=600, stale-while-revalidate=1800"
     return {"items": fetch_steam_top_sellers_tw(limit=100)}
 
 
 @router.get("/charts/specials")
 def charts_specials(
+    response: Response,
     page: int = Query(0, ge=0),
     sort: str = Query("default"),
     desc: bool = Query(True),
     genre: str = Query("all"),
 ) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "public, s-maxage=600, stale-while-revalidate=1800"
     fx_rate = fetch_usd_to_twd_rate()
     if genre and genre != "all":
-        items = fetch_steam_specials_by_genre(genre=genre, fx_rate=fx_rate, limit=16, page=page)
+        items = fetch_steam_specials_by_genre(genre=genre, fx_rate=fx_rate, limit=20, page=page)
     else:
-        items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=16, page=page, sort=sort, desc=desc)
+        items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=20, page=page, sort=sort, desc=desc)
     return {"page": page, "sort": sort, "desc": desc, "genre": genre, "items": items}
 
 

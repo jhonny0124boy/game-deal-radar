@@ -335,7 +335,7 @@ def _batch_fetch_steam_prices_tw(client: httpx.Client, app_ids: list[int]) -> di
 def _enrich_app_ratings_and_lows(
     app_ids: list[int],
     fx_rate: float,
-    timeout: float = 8.0,
+    timeout: float = 4.5,
 ) -> dict[int, dict[str, Any]]:
     """Concurrently fetch Steam rating & historical low from CheapShark for top app_ids."""
     target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:24]
@@ -383,10 +383,15 @@ STEAM_GENRE_TAGS = {
     "online_coop": "3843",
     "party": "7178",
     "coop": "1685",
+    "horror": "1667",
+    "survival": "1662",
+    "open_world": "1695",
+    "roguelike": "1716",
     "rpg": "122",
     "action": "19",
     "indie": "492",
     "strategy": "9",
+    "simulation": "599",
 }
 
 
