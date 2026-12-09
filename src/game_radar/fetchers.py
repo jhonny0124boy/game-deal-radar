@@ -510,6 +510,8 @@ def fetch_steam_top_sellers_tw(limit: int = 100, timeout: float = 15.0) -> list[
                     e = enrich_map.get(app_id) if app_id else None
                     final_twd = p["final_price_twd"] if p else None
                     hist_twd = e["historical_low_twd"] if e else None
+                    if hist_twd is not None and final_twd is not None and final_twd > 0:
+                        hist_twd = min(hist_twd, final_twd)
                     is_hist_low = (
                         final_twd is not None
                         and final_twd > 0
