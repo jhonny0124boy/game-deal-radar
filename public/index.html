@@ -473,6 +473,7 @@
       onlyHistLow: false,
       hideFree: false,
       genre: "all",
+      chartLoading: false,
       maxPrice: 0,
       sortBy: "default",
       sortDir: "desc",
@@ -580,15 +581,26 @@
     async function ensureChartLoaded(kind) {
       if (kind === "top") {
         if (!state.topSellers) {
-          $("appRoot").innerHTML = '<div class="empty-box">正在載入 Steam 台灣熱門暢銷榜...</div>';
-          const res = await api("/api/charts/top-sellers");
-          state.topSellers = res.items || [];
+          state.chartLoading = true;
+          render();
+          try {
+            const res = await api("/api/charts/top-sellers");
+            state.topSellers = res.items || [];
+          } finally {
+            state.chartLoading = false;
+          }
         }
         render();
       } else if (kind === "specials") {
         if (state.specialsPage < 0) {
-          $("appRoot").innerHTML = '<div class="empty-box">正在載入高評價 Steam 特價遊戲...</div>';
-          await loadNextSpecialsPage();
+          state.chartLoading = true;
+          render();
+          try {
+            await loadNextSpecialsPage();
+          } finally {
+            state.chartLoading = false;
+            render();
+          }
         } else {
           render();
         }
@@ -878,9 +890,9 @@
           </div>
         </div>
         ${genrePills}
-        <div class="grid">${cards}</div>
-        ${kind === "top" && state.showCount.top < list.length ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">顯示更多（目前 ${state.showCount.top} / ${list.length}）</button></div>` : ""}
-        ${kind === "specials" && state.specialsHasMore ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">載入下一頁特價（目前已載入 ${state.specials.length} 款）</button></div>` : ""}
+        ${state.chartLoading ? '<div class="empty-box">正在載入遊戲資料...</div>' : `<div class="grid">${cards}</div>`}
+        ${!state.chartLoading && kind === "top" && state.showCount.top < list.length ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">顯示更多（目前 ${state.showCount.top} / ${list.length}）</button></div>` : ""}
+        ${!state.chartLoading && kind === "specials" && state.specialsHasMore ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">載入下一頁特價（目前已載入 ${state.specials.length} 款）</button></div>` : ""}
       `;
     }
 
@@ -926,8 +938,14 @@
           state.specials = [];
           state.specialsPage = -1;
           state.specialsHasMore = true;
-          $("appRoot").innerHTML = '<div class="empty-box">正在依新排序重新載入特價遊戲...</div>';
-          await loadNextSpecialsPage();
+          state.chartLoading = true;
+          render();
+          try {
+            await loadNextSpecialsPage();
+          } finally {
+            state.chartLoading = false;
+            render();
+          }
         } else {
           render();
         }
@@ -938,8 +956,14 @@
           state.specials = [];
           state.specialsPage = -1;
           state.specialsHasMore = true;
-          $("appRoot").innerHTML = '<div class="empty-box">正在載入該類型特價遊戲...</div>';
-          await loadNextSpecialsPage();
+          state.chartLoading = true;
+          render();
+          try {
+            await loadNextSpecialsPage();
+          } finally {
+            state.chartLoading = false;
+            render();
+          }
         };
       });
       if ($("sortDirBtn")) $("sortDirBtn").onclick = () => {
