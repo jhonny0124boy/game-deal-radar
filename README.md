@@ -4,17 +4,21 @@
 
 # Game Deal Radar
 
-一個以 **Python + DuckDB + Streamlit** 打造的 **Steam & Epic 遊戲特價、史低追蹤與每週限免情報平台**。完全串接免費公開 API（免 API Key），提供乾淨的淺色商店風格介面與本地歷史價格分析。
+**Live Demo:** [https://game-deal-radar.vercel.app/](https://game-deal-radar.vercel.app/)
+
+一個以 **Python (FastAPI) + Supabase + Vercel** 打造的 **Steam & Epic 遊戲特價、史低追蹤與每週限免情報平台**。全站串接免費公開 API（免 Steam / CheapShark API Key），採用精緻淺色商店介面與原創向量品牌識別，雲端部署永不休眠且永久保存追蹤清單與歷史價格。
 
 ---
 
 ## 核心功能
 
-* **Steam 追蹤清單（台幣計價）**：自動換算新台幣，清楚標示現價、折扣百分比、原價刪除線與歷史最低價（史低標記），並支援展開查看歷次同步的 **歷史價格折線圖**。
-* **中 / 英文搜尋與快速新增**：整合 Steam 台灣區搜尋 API，直接輸入中文（如「艾爾登法環」、「空洞騎士」）或英文即可加入追蹤。
-* **Epic Games 每週限免**：自動區分「本週限時免費領取（含截止日）」與「下週限免預告（含開放日）」。
-* **Steam 台灣熱門榜 & 官方精選特價**：即時抓取台灣區暢銷榜與官方折扣精選，支援分批展開查看更多。
-* **互動式追蹤清單編輯器**：可隨時勾選開關某款遊戲是否追蹤、修改名稱、批次新增或刪除。
+* **Steam 追蹤清單（台幣計價 + 總預算試算）**：
+  * 自動換算新台幣，清楚標示現價、折扣百分比、原價刪除線、歷史最低價（史低標籤）與「追蹤總計 / 特價現省」金額。
+  * 支援 **Steam 台灣區中 / 英文即時搜尋候選預覽**（含封面與官方名稱），加入後自動同步價格。
+  * 內建 **互動式歷史價格折線圖（Chart.js）** 與 **一鍵匯出 JSON 備份**。
+* **Epic Games 每週限免**：自動區分「本週免費領取（含截止日）」與「下週限免預告（含開放日）」。
+* **Steam 暢銷遊戲榜（台灣區 Top 100）**：串接 Steam 台灣官方暢銷榜並批次補齊台幣現價與折扣，附 `#1`–`#100` 排名與一鍵加入追蹤。
+* **Steam 特價總覽（高評價分頁探索）**：預設篩選好評率 ≥ 75% 的特價遊戲，支援無限分頁載入、「只看史低」、預算上限（NT\$ 300 / NT\$ 600 以下）、關鍵字篩選、以及折扣 / 價格 / 好評率 / 最新特價與毫秒級升降冪切換。
 
 ---
 
@@ -22,23 +26,23 @@
 
 ```mermaid
 flowchart LR
-    A[Steam Store API<br/>台灣榜單 & 中文搜尋] --> D[fetchers.py<br/>資料抓取與解析]
-    B[CheapShark API<br/>Steam 現價 & 史低] --> D
+    A[Steam Store API<br/>台灣 Top 100 · 中文搜尋 · 台幣價] --> D[fetchers.py<br/>資料抓取與解析]
+    B[CheapShark API<br/>史低價 · 好評率 · 分頁特價] --> D
     C[Epic Games API<br/>每週限免 & 預告] --> D
-    D --> E[schemas.py<br/>Pydantic 驗證]
-    E --> F[storage.py<br/>DuckDB 歷史快照]
-    F --> G[app.py + ui_theme.py<br/>Streamlit 淺色商店介面]
+    D --> E[api/index.py<br/>FastAPI on Vercel Serverless]
+    E <--> F[(Supabase PostgreSQL<br/>永久儲存清單與歷史快照)]
+    E <--> G[public/index.html<br/>淺色商店前端 + Chart.js]
 ```
 
 ## 技術棧與工程亮點
 
-* **資料管線與儲存**：`Python`、`httpx`、`Pydantic v2`、`DuckDB`（使用 SQL `ROW_NUMBER()` Window Function 查詢最新價格快照並保留完整歷史紀錄）。
-* **前端與品牌設計**：`Streamlit` 搭配集中式 Design System（`ui_theme.py`）、原生淺色主題（`.streamlit/config.toml`）與原創向量 SVG Logo / Favicon（`assets/`）。
-* **自動化品質保證**：`pytest` 離線單元測試 + **GitHub Actions CI**（每次 Push / PR 自動執行測試）。
+* **後端與資料管線**：`Python`、`FastAPI`、`httpx`、`Pydantic v2`，透過批次查詢減少 API 延遲，並提供 `Supabase REST API` 與本地 JSON 雙模式儲存（`cloud_storage.py`）。
+* **前端與品牌設計**：零框架負擔的原生 `HTML / CSS / Vanilla JS` + `Chart.js`，統一淺色 Design System、Steam `460×215` 完整封面雙重備援、極簡 SVG 圖示與原創向量 Logo / Favicon。
+* **部署與品質保證**：**Vercel** 原生 Python Serverless 部署（免休眠）、**GitHub Actions CI** 自動執行 `pytest` 離線單元測試。
 
 ---
 
-## 本地啟動（Anaconda / Python）
+## 本地開發啟動
 
 ```bash
 # 1. 取得專案並安裝依賴
@@ -46,19 +50,19 @@ git clone https://github.com/jhonny0124boy/game-deal-radar.git
 cd game-deal-radar
 pip install -r requirements.txt
 
-# 2. 執行單元測試
+# 2. 執行離線單元測試
 pytest -v
 
-# 3. 啟動網頁看板
-streamlit run app.py
+# 3. 啟動本地 FastAPI 開發伺服器（http://localhost:8000）
+uvicorn api.index:app --reload
 ```
 
 ---
 
-## 部署方式（Streamlit Community Cloud）
+## 雲端部署（Vercel + Supabase）
 
-本專案支援一鍵部署至 [Streamlit Community Cloud](https://share.streamlit.io/)：
-
-1. Fork 或推送本 Repository 至 GitHub。
-2. 於 Streamlit Community Cloud 選擇該 Repository，Branch 設為 `main`，Main file path 設為 `app.py`。
-3. 部署完成後，點擊左側 **「同步最新資料」** 即可即時從公開 API 載入最新特價與限免資訊。
+1. 在 [Supabase](https://supabase.com/) 建立免費專案，於 **SQL Editor** 執行 [`supabase_schema.sql`](supabase_schema.sql) 建立 `watchlist`、`price_snapshots`、`epic_free_games` 三張資料表。
+2. 於 [Vercel](https://vercel.com/) 匯入本 Repository，在 **Environment Variables** 設定：
+   * `SUPABASE_URL`：你的 Supabase Project URL
+   * `SUPABASE_KEY`：你的 Supabase Secret API Key
+3. 部署完成即可永久保存追蹤清單與歷史價格走勢。
