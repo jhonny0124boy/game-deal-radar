@@ -596,18 +596,28 @@
     }
 
     async function loadNextSpecialsPage() {
-      const nextPage = state.specialsPage + 1;
-      const isDesc = state.sortDir === "desc";
-      const res = await api(
-        `/api/charts/specials?page=${nextPage}&sort=${encodeURIComponent(state.sortBy)}&desc=${isDesc}&genre=${encodeURIComponent(state.genre)}`
-      );
-      const newItems = res.items || [];
-      const existingIds = new Set(state.specials.map((x) => x.id));
-      for (const it of newItems) {
-        if (!existingIds.has(it.id)) state.specials.push(it);
+      let attempts = 0;
+      let added = 0;
+      while (attempts < 3 && added === 0) {
+        attempts += 1;
+        const nextPage = state.specialsPage + 1;
+        const isDesc = state.sortDir === "desc";
+        const res = await api(
+          `/api/charts/specials?page=${nextPage}&sort=${encodeURIComponent(state.sortBy)}&desc=${isDesc}&genre=${encodeURIComponent(state.genre)}`
+        );
+        const newItems = res.items || [];
+        const existingIds = new Set(state.specials.map((x) => x.id));
+        for (const it of newItems) {
+          if (!existingIds.has(it.id)) {
+            state.specials.push(it);
+            existingIds.add(it.id);
+            added += 1;
+          }
+        }
+        state.specialsPage = nextPage;
+        state.specialsHasMore = newItems.length >= 10;
+        if (!state.specialsHasMore) break;
       }
-      state.specialsPage = nextPage;
-      state.specialsHasMore = newItems.length >= 10;
       render();
     }
 
