@@ -347,15 +347,33 @@ def _batch_fetch_steam_prices_tw(client: httpx.Client, app_ids: list[int]) -> di
 STEAM_REVIEWS_URL = "https://store.steampowered.com/appreviews/{app_id}"
 
 
+_HIST_LOW_CACHE: dict[int, tuple[float, float]] = {}
+_HIST_LOW_TTL_SEC = 21600.0  # 6 hours
+
+
 def _enrich_historical_lows_only(
     app_ids: list[int],
     fx_rate: float,
     timeout: float = 5.0,
 ) -> dict[int, int]:
-    """Fast CheapShark historical-low lookup for up to 16 Steam app_ids."""
-    target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:16]
-    if not target_ids:
+    """Cached CheapShark historical-low lookup (max 8 uncached per call to stay under rate limits)."""
+    unique_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:16]
+    if not unique_ids:
         return {}
+
+    now = time.time()
+    result: dict[int, int] = {}
+    to_fetch: list[int] = []
+
+    for aid in unique_ids:
+        cached = _HIST_LOW_CACHE.get(aid)
+        if cached and (now - cached[0]) < _HIST_LOW_TTL_SEC:
+            result[aid] = round(cached[1] * fx_rate)
+        elif len(to_fetch) < 8:
+            to_fetch.append(aid)
+
+    if not to_fetch:
+        return result
 
     deal_info: dict[int, str] = {}
 
@@ -371,22 +389,20 @@ def _enrich_historical_lows_only(
             pass
         return aid, None
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for aid, gid in pool.map(_lookup_one, target_ids):
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for aid, gid in pool.map(_lookup_one, to_fetch):
             if gid:
                 deal_info[aid] = gid
 
-    if not deal_info:
-        return {}
+    if deal_info:
+        with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as client:
+            lows_map = _batch_fetch_historical_lows(client, list(deal_info.values()))
+        for aid, gid in deal_info.items():
+            hist_usd = lows_map.get(gid)
+            if hist_usd is not None:
+                _HIST_LOW_CACHE[aid] = (now, hist_usd)
+                result[aid] = round(hist_usd * fx_rate)
 
-    with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as client:
-        lows_map = _batch_fetch_historical_lows(client, list(deal_info.values()))
-
-    result: dict[int, int] = {}
-    for aid, gid in deal_info.items():
-        hist_usd = lows_map.get(gid)
-        if hist_usd is not None:
-            result[aid] = round(hist_usd * fx_rate)
     return result
 
 
