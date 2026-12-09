@@ -446,8 +446,8 @@ def _parse_twd_int(text: str | None) -> int | None:
         return None
     if "免費" in text or "Free" in text:
         return 0
-    digits = re.sub(r"[^\d]", "", text)
-    return int(digits) if digits else None
+    m = re.search(r"([\d,]+)(?:\.\d+)?", text)
+    return int(m.group(1).replace(",", "")) if m else None
 
 
 def fetch_steam_store_infinite(
