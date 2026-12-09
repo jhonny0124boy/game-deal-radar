@@ -29,9 +29,11 @@ class CloudStorage:
     def _sb_headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         headers = {
             "apikey": self.supabase_key,
-            "Authorization": f"Bearer {self.supabase_key}",
             "Content-Type": "application/json",
         }
+        # Only attach Bearer header for legacy JWT keys (new sb_publishable_/sb_secret_ keys use apikey only)
+        if self.supabase_key.startswith("eyJ"):
+            headers["Authorization"] = f"Bearer {self.supabase_key}"
         if extra:
             headers.update(extra)
         return headers
