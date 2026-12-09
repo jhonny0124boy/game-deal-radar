@@ -190,7 +190,7 @@ def charts_specials(
     genre: str = Query("all"),
 ) -> dict[str, Any]:
     items = fetch_steam_store_infinite(
-        limit=20,
+        limit=8,
         page=page,
         specials=True,
         genre=genre,
