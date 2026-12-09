@@ -1,5 +1,6 @@
 """FastAPI backend for Game Deal Radar (Vercel Serverless + Local Dev)."""
 
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import sys
@@ -121,6 +122,17 @@ def remove_watchlist(title: str = Query(..., min_length=1)) -> dict[str, str]:
     return {"status": "deleted", "title": title}
 
 
+TW_TZ = timezone(timedelta(hours=8))
+
+
+def _to_tw_time_str(iso_str: str) -> str:
+    try:
+        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        return dt.astimezone(TW_TZ).strftime("%m/%d %H:%M")
+    except Exception:
+        return iso_str[:16].replace("T", " ")
+
+
 @router.get("/history")
 def price_history(title: str = Query(..., min_length=1)) -> dict[str, Any]:
     fx_rate = fetch_usd_to_twd_rate()
@@ -130,7 +142,7 @@ def price_history(title: str = Query(..., min_length=1)) -> dict[str, Any]:
         "fx_rate": fx_rate,
         "points": [
             {
-                "time": r["fetched_at"][:16].replace("T", " "),
+                "time": _to_tw_time_str(r["fetched_at"]),
                 "price_twd": round(float(r["current_price_usd"]) * fx_rate),
                 "discount_pct": r.get("discount_pct", 0),
             }
