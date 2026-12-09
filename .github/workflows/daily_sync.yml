@@ -1,0 +1,15 @@
+name: Daily Auto-Sync Deals
+
+on:
+  schedule:
+    # 每天台灣時間 08:00 (UTC 00:00) 自動同步最新價格與 Epic 限免至 Supabase
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Vercel /api/sync
+        run: |
+          curl -fsS -X POST "https://game-deal-radar.vercel.app/api/sync"

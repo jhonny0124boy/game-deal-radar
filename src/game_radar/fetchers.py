@@ -365,6 +365,88 @@ def _enrich_app_ratings_and_lows(
     return enriched
 
 
+STEAM_GENRE_TAGS = {
+    "rpg": "122",
+    "action": "19",
+    "coop": "1685",
+    "indie": "492",
+    "strategy": "9",
+}
+
+
+def fetch_steam_specials_by_genre(
+    genre: str,
+    fx_rate: float = 32.5,
+    limit: int = 20,
+    page: int = 0,
+    timeout: float = 15.0,
+) -> list[dict[str, Any]]:
+    """Fetch discounted Steam games filtered by official Steam genre tag (TW TWD + ratings + historical low)."""
+    tag_id = STEAM_GENRE_TAGS.get(genre)
+    if not tag_id:
+        return []
+
+    with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
+        resp = client.get(
+            STEAM_TOP_SELLERS_SEARCH_URL,
+            params={
+                "query": "",
+                "start": str(max(page, 0) * limit),
+                "count": str(limit),
+                "specials": "1",
+                "tags": tag_id,
+                "cc": "tw",
+                "l": "tchinese",
+                "json": "1",
+            },
+        )
+        resp.raise_for_status()
+        raw_items = resp.json().get("items") or []
+
+        parsed_ids: list[int] = []
+        temp_entries = []
+        for entry in raw_items[:limit]:
+            logo = entry.get("logo") or ""
+            match = re.search(r"/apps/(\d+)/", logo)
+            app_id = int(match.group(1)) if match else None
+            if app_id:
+                parsed_ids.append(app_id)
+                temp_entries.append((entry, app_id, logo))
+
+        price_map = _batch_fetch_steam_prices_tw(client, parsed_ids)
+        enrich_map = _enrich_app_ratings_and_lows(parsed_ids, fx_rate)
+
+    items: list[dict[str, Any]] = []
+    for entry, app_id, logo in temp_entries:
+        p = price_map.get(app_id)
+        e = enrich_map.get(app_id)
+        final_twd = p["final_price_twd"] if p else None
+        hist_twd = e["historical_low_twd"] if e else None
+        is_hist_low = (
+            final_twd is not None
+            and final_twd > 0
+            and hist_twd is not None
+            and final_twd <= hist_twd + 5
+        )
+        items.append(
+            {
+                "id": app_id,
+                "name": entry.get("name", "Unknown"),
+                "discount_pct": p["discount_pct"] if p else 0,
+                "final_price_twd": final_twd,
+                "original_price_twd": p["original_price_twd"] if p else None,
+                "historical_low_twd": hist_twd,
+                "is_hist_low": is_hist_low,
+                "rating_pct": e["rating_pct"] if e else 0,
+                "rating_zh": e["rating_zh"] if e else "",
+                "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg",
+                "fallback_image": logo,
+                "url": f"https://store.steampowered.com/app/{app_id}",
+            }
+        )
+    return items
+
+
 def fetch_steam_top_sellers_tw(limit: int = 100, timeout: float = 15.0) -> list[dict[str, Any]]:
     """Fetch official Steam Taiwan Top 100 Sellers with real Taiwan TWD prices and discounts."""
     try:

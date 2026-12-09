@@ -18,6 +18,7 @@ from src.game_radar.cloud_storage import CloudStorage
 from src.game_radar.fetchers import (
     fetch_deals_for_game,
     fetch_epic_free_games,
+    fetch_steam_specials_by_genre,
     fetch_steam_specials_expanded,
     fetch_steam_top_sellers_tw,
     fetch_usd_to_twd_rate,
@@ -136,10 +137,14 @@ def charts_specials(
     page: int = Query(0, ge=0),
     sort: str = Query("default"),
     desc: bool = Query(True),
+    genre: str = Query("all"),
 ) -> dict[str, Any]:
     fx_rate = fetch_usd_to_twd_rate()
-    items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=16, page=page, sort=sort, desc=desc)
-    return {"page": page, "sort": sort, "desc": desc, "items": items}
+    if genre and genre != "all":
+        items = fetch_steam_specials_by_genre(genre=genre, fx_rate=fx_rate, limit=16, page=page)
+    else:
+        items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=16, page=page, sort=sort, desc=desc)
+    return {"page": page, "sort": sort, "desc": desc, "genre": genre, "items": items}
 
 
 # Mount under both /api and root so local dev and Vercel rewrites both resolve cleanly
