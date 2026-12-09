@@ -9,7 +9,7 @@ ROOT_DIR = str(Path(__file__).resolve().parents[1])
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import APIRouter, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -24,6 +24,7 @@ from src.game_radar.fetchers import (
 )
 
 app = FastAPI(title="Game Deal Radar API", version="2.0.0")
+router = APIRouter()
 storage = CloudStorage()
 
 
@@ -32,12 +33,12 @@ class WatchlistPayload(BaseModel):
     enabled: bool = True
 
 
-@app.get("/api/health")
+@router.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "storage_mode": storage.mode}
 
 
-@app.get("/api/bootstrap")
+@router.get("/bootstrap")
 def bootstrap() -> dict[str, Any]:
     fx_rate = fetch_usd_to_twd_rate()
     watchlist = storage.get_watchlist()
@@ -57,7 +58,7 @@ def bootstrap() -> dict[str, Any]:
     }
 
 
-@app.post("/api/sync")
+@router.post("/sync")
 def sync_all() -> dict[str, Any]:
     watchlist = storage.get_watchlist()
     all_snapshots = []
@@ -79,7 +80,7 @@ def sync_all() -> dict[str, Any]:
     }
 
 
-@app.post("/api/watchlist")
+@router.post("/watchlist")
 def add_or_update_watchlist(payload: WatchlistPayload) -> dict[str, str]:
     if not payload.title.strip():
         raise HTTPException(status_code=400, detail="遊戲名稱不可為空")
@@ -87,13 +88,13 @@ def add_or_update_watchlist(payload: WatchlistPayload) -> dict[str, str]:
     return {"status": "ok", "title": payload.title.strip()}
 
 
-@app.delete("/api/watchlist")
+@router.delete("/watchlist")
 def remove_watchlist(title: str = Query(..., min_length=1)) -> dict[str, str]:
     storage.delete_watchlist_item(title)
     return {"status": "deleted", "title": title}
 
 
-@app.get("/api/history")
+@router.get("/history")
 def price_history(title: str = Query(..., min_length=1)) -> dict[str, Any]:
     fx_rate = fetch_usd_to_twd_rate()
     rows = storage.get_price_history(title, store="Steam")
@@ -111,17 +112,22 @@ def price_history(title: str = Query(..., min_length=1)) -> dict[str, Any]:
     }
 
 
-@app.get("/api/charts/top-sellers")
+@router.get("/charts/top-sellers")
 def charts_top_sellers() -> dict[str, Any]:
     charts = fetch_steam_charts(limit=30)
     return {"items": charts["top_sellers"]}
 
 
-@app.get("/api/charts/specials")
+@router.get("/charts/specials")
 def charts_specials() -> dict[str, Any]:
     fx_rate = fetch_usd_to_twd_rate()
     items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=60)
     return {"items": items}
+
+
+# Mount under both /api and root so local dev and Vercel rewrites both resolve cleanly
+app.include_router(router, prefix="/api")
+app.include_router(router)
 
 
 # Local development static serving (Vercel CDN serves public/ automatically)
