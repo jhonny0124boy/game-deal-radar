@@ -18,8 +18,8 @@ from src.game_radar.cloud_storage import CloudStorage
 from src.game_radar.fetchers import (
     fetch_deals_for_game,
     fetch_epic_free_games,
-    fetch_steam_charts,
     fetch_steam_specials_expanded,
+    fetch_steam_top_sellers_tw,
     fetch_usd_to_twd_rate,
     search_steam_candidates,
 )
@@ -128,15 +128,18 @@ def search_games(q: str = Query(..., min_length=1)) -> dict[str, Any]:
 
 @router.get("/charts/top-sellers")
 def charts_top_sellers() -> dict[str, Any]:
-    charts = fetch_steam_charts(limit=20)
-    return {"items": charts["top_sellers"]}
+    return {"items": fetch_steam_top_sellers_tw(limit=30)}
 
 
 @router.get("/charts/specials")
-def charts_specials(page: int = Query(0, ge=0), sort: str = Query("default")) -> dict[str, Any]:
+def charts_specials(
+    page: int = Query(0, ge=0),
+    sort: str = Query("default"),
+    desc: bool = Query(True),
+) -> dict[str, Any]:
     fx_rate = fetch_usd_to_twd_rate()
-    items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=16, page=page, sort=sort)
-    return {"page": page, "sort": sort, "items": items}
+    items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=16, page=page, sort=sort, desc=desc)
+    return {"page": page, "sort": sort, "desc": desc, "items": items}
 
 
 # Mount under both /api and root so local dev and Vercel rewrites both resolve cleanly

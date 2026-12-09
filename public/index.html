@@ -547,7 +547,8 @@
 
     async function loadNextSpecialsPage() {
       const nextPage = state.specialsPage + 1;
-      const res = await api(`/api/charts/specials?page=${nextPage}&sort=${encodeURIComponent(state.sortBy)}`);
+      const isDesc = state.sortDir === "desc";
+      const res = await api(`/api/charts/specials?page=${nextPage}&sort=${encodeURIComponent(state.sortBy)}&desc=${isDesc}`);
       const newItems = res.items || [];
       const existingIds = new Set(state.specials.map((x) => x.id));
       for (const it of newItems) {
@@ -714,10 +715,11 @@
         const meta = [];
         if (g.rating_pct) meta.push(`👍 ${g.rating_pct}% ${g.rating_zh || ""}`);
         if (g.historical_low_twd != null) meta.push(`史低 NT$ ${g.historical_low_twd.toLocaleString()}`);
+        const rankBadge = g.rank ? `<span class="badge" style="margin-right:4px;">#${g.rank}</span>` : "";
         return `
           <div class="card">
             <div class="cover">${g.image ? `<img src="${esc(g.image)}" alt="${esc(g.name)}" loading="lazy" onerror="this.style.display='none'"/>` : ""}</div>
-            <div class="game-title" title="${esc(g.name)}">${esc(g.name)}</div>
+            <div class="game-title" title="${esc(g.name)}">${rankBadge}${esc(g.name)}</div>
             <div class="price-row">
               ${g.final_price_twd === 0
                 ? `<span class="price-sale">免費遊玩</span>`
@@ -814,7 +816,18 @@
           render();
         }
       };
-      if ($("sortDirBtn")) $("sortDirBtn").onclick = () => { state.sortDir = state.sortDir === "desc" ? "asc" : "desc"; render(); };
+      if ($("sortDirBtn")) $("sortDirBtn").onclick = async () => {
+        state.sortDir = state.sortDir === "desc" ? "asc" : "desc";
+        if (state.page === "specials") {
+          state.specials = [];
+          state.specialsPage = -1;
+          state.specialsHasMore = true;
+          $("appRoot").innerHTML = '<div class="empty-box">正在切換排序方向...</div>';
+          await loadNextSpecialsPage();
+        } else {
+          render();
+        }
+      };
       if ($("loadMoreBtn")) $("loadMoreBtn").onclick = async () => {
         if (state.page === "specials") {
           $("loadMoreBtn").disabled = true;

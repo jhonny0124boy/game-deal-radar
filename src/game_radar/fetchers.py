@@ -154,10 +154,18 @@ def fetch_steam_specials_expanded(
     limit: int = 16,
     page: int = 0,
     sort: str = "default",
+    desc: bool = True,
     timeout: float = 15.0,
 ) -> list[dict[str, Any]]:
-    """Fetch paginated, high-rated Steam discounted games with backend sorting."""
+    """Fetch paginated, high-rated Steam discounted games with true backend asc/desc sorting."""
     sort_by = SORT_MAP.get(sort, "Metacritic")
+    # CheapShark's default `desc=0` is high-to-low for Metacritic/Savings/Reviews/Recent,
+    # and low-to-high for Price. Normalize so `desc=True` always means high-to-low.
+    if sort_by == "Price":
+        cs_desc = "1" if desc else "0"
+    else:
+        cs_desc = "0" if desc else "1"
+
     with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
         resp = client.get(
             CHEAPSHARK_DEALS_URL,
@@ -168,6 +176,7 @@ def fetch_steam_specials_expanded(
                 "pageSize": str(min(limit, 25)),
                 "pageNumber": str(max(page, 0)),
                 "sortBy": sort_by,
+                "desc": cs_desc,
             },
         )
         resp.raise_for_status()
@@ -259,6 +268,58 @@ def search_steam_game_zh(query: str, timeout: float = 10.0) -> dict[str, Any] | 
     except Exception:
         pass
     return None
+
+
+STEAM_TOP_SELLERS_TW_URL = (
+    "https://api.steampowered.com/IStoreTopSellersService/GetWeeklyTopSellers/v1/"
+)
+
+
+def fetch_steam_top_sellers_tw(limit: int = 30, timeout: float = 15.0) -> list[dict[str, Any]]:
+    """Fetch official Steam Taiwan Top Sellers chart (ranked by revenue, matching store.steampowered.com/charts/topselling/TW)."""
+    try:
+        with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
+            resp = client.get(
+                STEAM_TOP_SELLERS_TW_URL,
+                params={
+                    "country_code": "TW",
+                    "context.language": "tchinese",
+                    "context.country_code": "TW",
+                    "data_request.include_assets": "true",
+                    "data_request.include_basic_info": "true",
+                    "page_count": str(limit),
+                },
+            )
+            if resp.status_code == 200:
+                ranks = resp.json().get("response", {}).get("ranks") or []
+                items: list[dict[str, Any]] = []
+                for entry in ranks[:limit]:
+                    item = entry.get("item") or {}
+                    app_id = item.get("appid") or item.get("id")
+                    if not app_id:
+                        continue
+                    best_opt = item.get("best_purchase_option") or {}
+                    final_twd = round((best_opt.get("final_price_in_cents") or 0) / 100)
+                    orig_twd = round((best_opt.get("original_price_in_cents") or final_twd * 100) / 100)
+                    discount_pct = int(best_opt.get("discount_pct") or 0)
+                    items.append(
+                        {
+                            "rank": entry.get("rank"),
+                            "id": app_id,
+                            "name": item.get("name", "Unknown"),
+                            "discount_pct": discount_pct,
+                            "final_price_twd": final_twd,
+                            "original_price_twd": orig_twd,
+                            "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg",
+                            "url": f"https://store.steampowered.com/app/{app_id}",
+                        }
+                    )
+                if items:
+                    return items
+    except Exception:
+        pass
+    # Safe fallback to featuredcategories top_sellers
+    return fetch_steam_charts(limit=limit)["top_sellers"]
 
 
 def fetch_steam_charts(limit: int = 30, timeout: float = 15.0) -> dict[str, list[dict[str, Any]]]:
