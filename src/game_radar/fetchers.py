@@ -335,10 +335,10 @@ def _batch_fetch_steam_prices_tw(client: httpx.Client, app_ids: list[int]) -> di
 def _enrich_app_ratings_and_lows(
     app_ids: list[int],
     fx_rate: float,
-    timeout: float = 4.5,
+    timeout: float = 6.0,
 ) -> dict[int, dict[str, Any]]:
-    """Concurrently fetch Steam rating & historical low from CheapShark for top app_ids."""
-    target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:24]
+    """Concurrently fetch Steam rating & historical low from CheapShark for top paid app_ids."""
+    target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:16]
     if not target_ids:
         return {}
 
@@ -498,7 +498,10 @@ def fetch_steam_top_sellers_tw(limit: int = 100, timeout: float = 15.0) -> list[
 
                 price_map = _batch_fetch_steam_prices_tw(client, parsed_ids)
                 fx_rate = fetch_usd_to_twd_rate()
-                enrich_map = _enrich_app_ratings_and_lows(parsed_ids, fx_rate)
+                paid_ids = [
+                    aid for aid in parsed_ids if (price_map.get(aid) or {}).get("final_price_twd", 0) > 0
+                ]
+                enrich_map = _enrich_app_ratings_and_lows(paid_ids, fx_rate)
                 items: list[dict[str, Any]] = []
                 for idx, entry, app_id, logo in temp_entries:
                     p = price_map.get(app_id) if app_id else None
