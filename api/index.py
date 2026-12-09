@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from src.game_radar.cloud_storage import CloudStorage
 from src.game_radar.fetchers import (
-    _enrich_app_ratings_and_lows,
+    _enrich_historical_lows_only,
     fetch_deals_for_game,
     fetch_epic_free_games,
     fetch_steam_store_infinite,
@@ -155,20 +155,29 @@ def search_games(q: str = Query(..., min_length=1)) -> dict[str, Any]:
     return {"items": search_steam_candidates(q, limit=5)}
 
 
+def _attach_historical_lows(items: list[dict[str, Any]]) -> bool:
+    """Attach clamped historical_low_twd and is_hist_low to top paid items. Returns True if any enriched."""
+    paid_ids = [x["id"] for x in items if (x.get("final_price_twd") or 0) > 0][:16]
+    if not paid_ids:
+        return False
+    fx_rate = fetch_usd_to_twd_rate()
+    lows = _enrich_historical_lows_only(paid_ids, fx_rate)
+    enriched_any = False
+    for x in items:
+        hist_raw = lows.get(x["id"])
+        if hist_raw is not None and x.get("final_price_twd"):
+            hist_twd = min(hist_raw, x["final_price_twd"])
+            x["historical_low_twd"] = hist_twd
+            x["is_hist_low"] = x["final_price_twd"] <= hist_twd + 5
+            enriched_any = True
+    return enriched_any
+
+
 @router.get("/charts/top-sellers")
 def charts_top_sellers(response: Response) -> dict[str, Any]:
     items = fetch_steam_store_infinite(limit=100, page=0, filter_mode="topsellers")
-    paid_ids = [x["id"] for x in items if (x.get("final_price_twd") or 0) > 0][:16]
-    if paid_ids:
-        fx_rate = fetch_usd_to_twd_rate()
-        lows = _enrich_app_ratings_and_lows(paid_ids, fx_rate)
-        for x in items:
-            e = lows.get(x["id"])
-            if e and e.get("historical_low_twd") is not None and x.get("final_price_twd"):
-                hist_twd = min(e["historical_low_twd"], x["final_price_twd"])
-                x["historical_low_twd"] = hist_twd
-                x["is_hist_low"] = x["final_price_twd"] <= hist_twd + 5
-    response.headers["Cache-Control"] = "public, s-maxage=600, stale-while-revalidate=1800"
+    ok = _attach_historical_lows(items)
+    response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=900" if ok else "no-store"
     return {"items": items}
 
 
@@ -187,17 +196,8 @@ def charts_specials(
         genre=genre,
         sort=sort,
     )
-    paid_ids = [x["id"] for x in items if (x.get("final_price_twd") or 0) > 0][:16]
-    if paid_ids:
-        fx_rate = fetch_usd_to_twd_rate()
-        lows = _enrich_app_ratings_and_lows(paid_ids, fx_rate)
-        for x in items:
-            e = lows.get(x["id"])
-            if e and e.get("historical_low_twd") is not None and x.get("final_price_twd"):
-                hist_twd = min(e["historical_low_twd"], x["final_price_twd"])
-                x["historical_low_twd"] = hist_twd
-                x["is_hist_low"] = x["final_price_twd"] <= hist_twd + 5
-    response.headers["Cache-Control"] = "public, s-maxage=600, stale-while-revalidate=1800"
+    ok = _attach_historical_lows(items)
+    response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=900" if ok else "no-store"
     return {"page": page, "sort": sort, "desc": desc, "genre": genre, "items": items}
 
 

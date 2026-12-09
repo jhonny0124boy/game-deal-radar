@@ -347,6 +347,49 @@ def _batch_fetch_steam_prices_tw(client: httpx.Client, app_ids: list[int]) -> di
 STEAM_REVIEWS_URL = "https://store.steampowered.com/appreviews/{app_id}"
 
 
+def _enrich_historical_lows_only(
+    app_ids: list[int],
+    fx_rate: float,
+    timeout: float = 5.0,
+) -> dict[int, int]:
+    """Fast CheapShark historical-low lookup for up to 16 Steam app_ids."""
+    target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:16]
+    if not target_ids:
+        return {}
+
+    deal_info: dict[int, str] = {}
+
+    def _lookup_one(aid: int) -> tuple[int, str | None]:
+        try:
+            with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as c:
+                r = _get_with_429_retry(c, CHEAPSHARK_DEALS_URL, {"steamAppID": str(aid), "storeID": "1"})
+                if r.status_code == 200:
+                    arr = r.json()
+                    if arr and arr[0].get("gameID"):
+                        return aid, str(arr[0]["gameID"])
+        except Exception:
+            pass
+        return aid, None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for aid, gid in pool.map(_lookup_one, target_ids):
+            if gid:
+                deal_info[aid] = gid
+
+    if not deal_info:
+        return {}
+
+    with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as client:
+        lows_map = _batch_fetch_historical_lows(client, list(deal_info.values()))
+
+    result: dict[int, int] = {}
+    for aid, gid in deal_info.items():
+        hist_usd = lows_map.get(gid)
+        if hist_usd is not None:
+            result[aid] = round(hist_usd * fx_rate)
+    return result
+
+
 def _enrich_app_ratings_and_lows(
     app_ids: list[int],
     fx_rate: float,
