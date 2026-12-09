@@ -216,6 +216,7 @@ def fetch_steam_specials_expanded(
                 "rating_pct": rating_pct,
                 "rating_zh": rating_zh,
                 "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg",
+                "fallback_image": d.get("thumb") or "",
                 "url": f"https://store.steampowered.com/app/{app_id}",
             }
         )
@@ -273,10 +274,51 @@ def search_steam_game_zh(query: str, timeout: float = 10.0) -> dict[str, Any] | 
 
 
 STEAM_TOP_SELLERS_SEARCH_URL = "https://store.steampowered.com/search/results/"
+STEAM_APPDETAILS_URL = "https://store.steampowered.com/api/appdetails"
+
+
+def _batch_fetch_steam_prices_tw(client: httpx.Client, app_ids: list[int]) -> dict[int, dict[str, int]]:
+    """Batch-fetch Taiwan TWD prices & discounts from Steam appdetails (up to 50 per call)."""
+    prices: dict[int, dict[str, int]] = {}
+    unique_ids = [aid for aid in dict.fromkeys(app_ids) if aid]
+    for i in range(0, min(len(unique_ids), 60), 30):
+        chunk = unique_ids[i : i + 30]
+        try:
+            resp = client.get(
+                STEAM_APPDETAILS_URL,
+                params={
+                    "appids": ",".join(str(x) for x in chunk),
+                    "cc": "tw",
+                    "filters": "price_overview",
+                },
+            )
+            if resp.status_code == 200:
+                payload = resp.json()
+                for aid_str, info in payload.items():
+                    if not isinstance(info, dict) or not info.get("success"):
+                        continue
+                    data = info.get("data")
+                    if isinstance(data, dict) and "price_overview" in data:
+                        po = data["price_overview"]
+                        prices[int(aid_str)] = {
+                            "final_price_twd": round((po.get("final") or 0) / 100),
+                            "original_price_twd": round((po.get("initial") or 0) / 100),
+                            "discount_pct": int(po.get("discount_percent") or 0),
+                        }
+                    else:
+                        # Free-to-play or no price_overview
+                        prices[int(aid_str)] = {
+                            "final_price_twd": 0,
+                            "original_price_twd": 0,
+                            "discount_pct": 0,
+                        }
+        except Exception:
+            continue
+    return prices
 
 
 def fetch_steam_top_sellers_tw(limit: int = 100, timeout: float = 15.0) -> list[dict[str, Any]]:
-    """Fetch official Steam Taiwan Top 100 Sellers (no API key required)."""
+    """Fetch official Steam Taiwan Top 100 Sellers with real Taiwan TWD prices and discounts."""
     try:
         with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
             resp = client.get(
@@ -293,22 +335,32 @@ def fetch_steam_top_sellers_tw(limit: int = 100, timeout: float = 15.0) -> list[
             )
             if resp.status_code == 200:
                 raw_items = resp.json().get("items") or []
-                items: list[dict[str, Any]] = []
+                parsed_ids: list[int] = []
+                temp_entries = []
                 for idx, entry in enumerate(raw_items[:limit], start=1):
                     logo = entry.get("logo") or ""
                     match = re.search(r"/apps/(\d+)/", logo)
                     app_id = int(match.group(1)) if match else None
+                    if app_id:
+                        parsed_ids.append(app_id)
+                    temp_entries.append((idx, entry, app_id, logo))
+
+                price_map = _batch_fetch_steam_prices_tw(client, parsed_ids)
+                items: list[dict[str, Any]] = []
+                for idx, entry, app_id, logo in temp_entries:
+                    p = price_map.get(app_id) if app_id else None
                     items.append(
                         {
                             "rank": idx,
                             "id": app_id or idx,
                             "name": entry.get("name", "Unknown"),
-                            "discount_pct": 0,
-                            "final_price_twd": None,
-                            "original_price_twd": None,
+                            "discount_pct": p["discount_pct"] if p else 0,
+                            "final_price_twd": p["final_price_twd"] if p else None,
+                            "original_price_twd": p["original_price_twd"] if p else None,
                             "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
                             if app_id
                             else logo,
+                            "fallback_image": logo,
                             "url": f"https://store.steampowered.com/app/{app_id}" if app_id else None,
                         }
                     )

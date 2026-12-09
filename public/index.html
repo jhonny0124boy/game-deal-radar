@@ -438,6 +438,7 @@
       specialsPage: -1,
       specialsHasMore: true,
       search: "",
+      chartSearch: "",
       addQuery: "",
       searchCandidates: null,
       onlySale: false,
@@ -593,6 +594,17 @@
       render();
     }
 
+    function exportWatchlist() {
+      const blob = new Blob([JSON.stringify(state.watchlist, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "game_deal_radar_watchlist.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("已匯出追蹤清單 JSON 備份");
+    }
+
     function renderWatchlistPage() {
       let list = state.deals.filter((d) =>
         !state.search.trim() ||
@@ -662,6 +674,9 @@
         }
       }
 
+      const totalCurrentTwd = list.reduce((acc, d) => acc + toTwd(d.current_price_usd), 0);
+      const totalSavedTwd = list.reduce((acc, d) => acc + Math.max(0, toTwd(d.normal_price_usd) - toTwd(d.current_price_usd)), 0);
+
       return `
         <div class="toolbar">
           <div class="toolbar-group">
@@ -674,7 +689,12 @@
         </div>
         ${candidateBox}
         <div class="section-head">
-          <div class="section-title">Steam 追蹤清單 <span class="badge">${list.length} 款</span></div>
+          <div class="section-title">
+            Steam 追蹤清單
+            <span class="badge">${list.length} 款</span>
+            <span class="badge" style="color:var(--text-primary);">總計 NT$ ${totalCurrentTwd.toLocaleString()}</span>
+            ${totalSavedTwd > 0 ? `<span class="badge badge-green">現省 NT$ ${totalSavedTwd.toLocaleString()}</span>` : ""}
+          </div>
           <div class="filter-bar">
             <label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>
             <select class="select" id="sortSel">
@@ -683,6 +703,7 @@
               <option value="price" ${state.sortBy==="price"?"selected":""}>依價格排序</option>
             </select>
             <button class="btn btn-secondary" id="sortDirBtn">${state.sortDir === "desc" ? "高 → 低" : "低 → 高"}</button>
+            <button class="btn btn-secondary" onclick="exportWatchlist()">匯出備份</button>
           </div>
         </div>
         ${list.length ? `<div class="grid">${cards}</div>` : `<div class="empty-box">目前沒有符合的遊戲，請點擊左側「同步最新資料」或在上方搜尋新增遊戲。</div>`}
@@ -719,6 +740,7 @@
     function renderChartPage(kind) {
       const raw = kind === "top" ? (state.topSellers || []) : (state.specials || []);
       let list = raw.filter((g) => {
+        if (state.chartSearch.trim() && !g.name.toLowerCase().includes(state.chartSearch.trim().toLowerCase())) return false;
         if (state.onlySale && !(g.discount_pct > 0)) return false;
         if (state.onlyHistLow && !g.is_hist_low) return false;
         if (state.maxPrice > 0 && (g.final_price_twd || 0) > state.maxPrice) return false;
@@ -749,7 +771,7 @@
                 : `<span class="price-normal">NT$ ${g.final_price_twd.toLocaleString()}</span>`;
         return `
           <div class="card">
-            <div class="cover">${g.image ? `<img src="${esc(g.image)}" alt="${esc(g.name)}" loading="lazy" onerror="this.style.display='none'"/>` : ""}</div>
+            <div class="cover">${g.image ? `<img src="${esc(g.image)}" data-fb="${esc(g.fallback_image || "")}" alt="${esc(g.name)}" loading="lazy" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;}else{this.style.display='none';}"/>` : ""}</div>
             <div class="game-title" title="${esc(g.name)}">${rankBadge}${esc(g.name)}</div>
             <div class="price-row">${priceHtml}</div>
             <div class="meta-line">${meta.join(" · ") || "&nbsp;"}</div>
@@ -771,6 +793,7 @@
             ${kind === "specials" ? '<span class="badge badge-green">含史低與好評</span>' : ""}
           </div>
           <div class="filter-bar">
+            <input class="input" id="chartSearchInput" style="width:190px;" placeholder="篩選遊戲名稱..." value="${esc(state.chartSearch)}" />
             ${kind === "specials" ? `<label class="check-label"><input type="checkbox" id="histLowChk" ${state.onlyHistLow ? "checked" : ""}/> 只看史低</label>` : ""}
             ${kind === "specials" ? `
             <select class="select" id="maxPriceSel">
@@ -824,6 +847,7 @@
 
       // Bind dynamic controls
       if ($("searchInput")) $("searchInput").oninput = (e) => { state.search = e.target.value; render(); };
+      if ($("chartSearchInput")) $("chartSearchInput").oninput = (e) => { state.chartSearch = e.target.value; render(); };
       if ($("addBtn")) $("addBtn").onclick = () => searchCandidates();
       if ($("addInput")) $("addInput").onkeydown = (e) => { if (e.key === "Enter") searchCandidates(); };
       if ($("saleOnlyChk")) $("saleOnlyChk").onchange = (e) => { state.onlySale = e.target.checked; render(); };
