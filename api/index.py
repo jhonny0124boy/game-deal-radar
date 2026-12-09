@@ -50,6 +50,23 @@ def bootstrap() -> dict[str, Any]:
         for d in storage.get_latest_deals()
         if d["store"] == "Steam" and d["query_title"] in active_titles
     ]
+    seen_queries = {d["query_title"] for d in deals}
+    for w in watchlist:
+        if w.get("enabled", True) and w["title"] not in seen_queries:
+            deals.append(
+                {
+                    "query_title": w["title"],
+                    "matched_title": w["title"],
+                    "store": "Steam",
+                    "current_price_usd": 0.0,
+                    "normal_price_usd": 0.0,
+                    "historical_low_usd": None,
+                    "discount_pct": 0,
+                    "deal_url": f"https://store.steampowered.com/search/?term={w['title']}",
+                    "thumb_url": None,
+                    "fetched_at": "",
+                }
+            )
     epic_free = storage.get_epic_free_games()
     return {
         "fx_rate": fx_rate,

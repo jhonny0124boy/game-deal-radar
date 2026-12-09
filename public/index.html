@@ -659,9 +659,11 @@
             <div class="cover">${d.thumb_url ? `<img src="${esc(d.thumb_url)}" alt="${esc(d.matched_title)}" loading="lazy"/>` : ""}</div>
             <div class="game-title" title="${esc(d.matched_title)}">${esc(d.matched_title)}</div>
             <div class="price-row">
-              ${d.discount_pct > 0
-                ? `<span class="price-sale">NT$ ${cur.toLocaleString()}</span><span class="discount-pill">-${d.discount_pct}%</span><span class="price-orig">NT$ ${norm.toLocaleString()}</span>`
-                : `<span class="price-normal">NT$ ${cur.toLocaleString()}</span><span style="font-size:0.78rem;color:var(--text-secondary)">原價</span>`
+              ${cur === 0 && norm === 0
+                ? `<span class="price-sale">免費遊玩</span>`
+                : d.discount_pct > 0
+                  ? `<span class="price-sale">NT$ ${cur.toLocaleString()}</span><span class="discount-pill">-${d.discount_pct}%</span><span class="price-orig">NT$ ${norm.toLocaleString()}</span>`
+                  : `<span class="price-normal">NT$ ${cur.toLocaleString()}</span><span style="font-size:0.78rem;color:var(--text-secondary)">原價</span>`
               }
             </div>
             <div class="meta-line">歷史最低：${hist != null ? `NT$ ${hist.toLocaleString()}` : "查無紀錄"} ${isLow ? '<span class="hist-low-pill">史低</span>' : ""}</div>
