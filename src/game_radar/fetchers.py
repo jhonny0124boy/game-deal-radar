@@ -1,6 +1,7 @@
 """Free public API fetchers for Steam/Epic prices (CheapShark) and Epic weekly free games."""
 
 from concurrent.futures import ThreadPoolExecutor
+from html import unescape
 import json
 import re
 import time
@@ -429,6 +430,135 @@ STEAM_GENRE_TAGS = {
     "strategy": "9",
     "simulation": "599",
 }
+
+
+STEAM_SORT_MAP = {
+    "default": "",
+    "recent": "Released_DESC",
+    "price": "Price_ASC",
+    "rating": "Reviews_DESC",
+    "discount": "",
+}
+
+
+def _parse_twd_int(text: str | None) -> int | None:
+    if not text:
+        return None
+    if "免費" in text or "Free" in text:
+        return 0
+    digits = re.sub(r"[^\d]", "", text)
+    return int(digits) if digits else None
+
+
+def fetch_steam_store_infinite(
+    limit: int = 20,
+    page: int = 0,
+    specials: bool = False,
+    filter_mode: str = "",
+    genre: str = "all",
+    sort: str = "default",
+    timeout: float = 15.0,
+) -> list[dict[str, Any]]:
+    """Unified, ultra-fast Steam Taiwan store fetcher (prices, discounts, and ratings in 1 request, zero 429)."""
+    params: dict[str, str] = {
+        "query": "",
+        "start": str(max(page, 0) * limit),
+        "count": str(min(limit, 100)),
+        "cc": "tw",
+        "l": "tchinese",
+        "infinite": "1",
+    }
+    if specials:
+        params["specials"] = "1"
+    if filter_mode:
+        params["filter"] = filter_mode
+    tag_id = STEAM_GENRE_TAGS.get(genre)
+    if tag_id:
+        params["tags"] = tag_id
+    sort_by = STEAM_SORT_MAP.get(sort, "")
+    if sort_by:
+        params["sort_by"] = sort_by
+
+    with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
+        resp = client.get(STEAM_TOP_SELLERS_SEARCH_URL, params=params)
+        resp.raise_for_status()
+        html = resp.json().get("results_html") or ""
+
+    # Split into individual search result rows
+    blocks = re.split(r'(?=<a\s+href="https://store\.steampowered\.com/)', html)
+    items: list[dict[str, Any]] = []
+    start_rank = max(page, 0) * limit
+    seen_ids: set[int] = set()
+
+    for block in blocks:
+        if "search_result_row" not in block:
+            continue
+        href_m = re.search(r'href="([^"]+)"', block)
+        appid_m = re.search(r'data-ds-appid="(\d+)', block)
+        title_m = re.search(r'<span class="title">([^<]+)</span>', block)
+        img_m = re.search(r'<img[^>]+src="([^"]+)"', block)
+        if not title_m:
+            continue
+
+        app_id = int(appid_m.group(1)) if appid_m else None
+        if app_id and app_id in seen_ids:
+            continue
+        if app_id:
+            seen_ids.add(app_id)
+
+        name = unescape(title_m.group(1)).strip()
+        fallback_img = img_m.group(1) if img_m else ""
+        header_img = (
+            f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
+            if app_id
+            else fallback_img
+        )
+
+        # Discount & Prices
+        disc_m = re.search(r'class="discount_pct"[^>]*>-?(\d+)%', block)
+        orig_m = re.search(r'class="discount_original_price"[^>]*>([^<]+)<', block)
+        final_m = re.search(r'class="discount_final_price[^"]*"[^>]*>([^<]+)<', block)
+
+        discount_pct = int(disc_m.group(1)) if disc_m else 0
+        final_twd = _parse_twd_int(final_m.group(1) if final_m else None)
+        orig_twd = _parse_twd_int(orig_m.group(1) if orig_m else None)
+        if orig_twd is None and final_twd is not None:
+            orig_twd = final_twd
+
+        # Reviews (e.g. "極度好評&lt;br&gt;10,145 篇使用者評論中有 84% 給予此遊戲好評。")
+        rating_pct = 0
+        rating_zh = ""
+        tip_m = re.search(r'data-tooltip-html="([^"]+)"', block)
+        if tip_m:
+            tip_text = unescape(tip_m.group(1))
+            pct_m = re.search(r"(\d+)%", tip_text)
+            if pct_m:
+                rating_pct = int(pct_m.group(1))
+            label_part = tip_text.split("<br>")[0].strip()
+            if label_part and len(label_part) <= 12:
+                rating_zh = label_part
+
+        item: dict[str, Any] = {
+            "id": app_id or (start_rank + len(items) + 1),
+            "name": name,
+            "discount_pct": discount_pct,
+            "final_price_twd": final_twd,
+            "original_price_twd": orig_twd,
+            "historical_low_twd": None,
+            "is_hist_low": False,
+            "rating_pct": rating_pct,
+            "rating_zh": rating_zh,
+            "image": header_img,
+            "fallback_image": fallback_img,
+            "url": f"https://store.steampowered.com/app/{app_id}" if app_id else (href_m.group(1).split("?")[0] if href_m else None),
+        }
+        if filter_mode == "topsellers":
+            item["rank"] = start_rank + len(items) + 1
+        items.append(item)
+
+    if sort == "discount":
+        items.sort(key=lambda x: x.get("discount_pct", 0), reverse=True)
+    return items[:limit]
 
 
 def fetch_steam_specials_by_genre(
