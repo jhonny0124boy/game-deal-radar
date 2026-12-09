@@ -476,7 +476,6 @@
       chartLoading: false,
       maxPrice: 0,
       sortBy: "default",
-      sortDir: "desc",
       showCount: { top: 20 },
       chartInstance: null,
     };
@@ -536,12 +535,6 @@
       await api("/api/watchlist", { method: "POST", body: JSON.stringify({ title: clean, enabled: true }) });
       await loadBootstrap();
       showToast(`已加入並同步「${clean}」！`);
-    }
-
-    async function toggleGame(title, enabled) {
-      await api("/api/watchlist", { method: "POST", body: JSON.stringify({ title, enabled }) });
-      await loadBootstrap();
-      showToast(enabled ? `已啟用追蹤「${title}」` : `已暫停追蹤「${title}」`);
     }
 
     async function deleteGame(title) {
@@ -890,32 +883,12 @@
       `;
     }
 
-    function renderEditPage() {
-      const rows = state.watchlist.map((w) => `
-        <tr>
-          <td style="width:90px"><input type="checkbox" ${w.enabled ? "checked" : ""} onchange="toggleGame('${esc(w.title).replace(/'/g, "\\'")}', this.checked)"/></td>
-          <td><strong>${esc(w.title)}</strong></td>
-          <td style="width:100px"><button class="btn btn-danger-ghost" onclick="deleteGame('${esc(w.title).replace(/'/g, "\\'")}')">刪除</button></td>
-        </tr>`).join("");
-      return `
-        <div class="section-head">
-          <div class="section-title">編輯追蹤遊戲清單 <span class="badge">${state.watchlist.length} 款</span></div>
-        </div>
-        <div class="table-card">
-          <table>
-            <thead><tr><th>啟用追蹤</th><th>遊戲名稱</th><th>操作</th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="3" style="text-align:center;color:var(--text-secondary)">尚無追蹤遊戲</td></tr>'}</tbody>
-          </table>
-        </div>`;
-    }
-
     function render() {
       const root = $("appRoot");
       if (state.page === "watchlist") root.innerHTML = renderWatchlistPage();
       else if (state.page === "epic") root.innerHTML = renderEpicPage();
       else if (state.page === "top") root.innerHTML = renderChartPage("top");
       else if (state.page === "specials") root.innerHTML = renderChartPage("specials");
-      else if (state.page === "edit") root.innerHTML = renderEditPage();
 
       // Bind dynamic controls
       if ($("searchInput")) $("searchInput").oninput = (e) => { state.search = e.target.value; render(); };

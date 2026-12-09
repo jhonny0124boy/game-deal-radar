@@ -41,6 +41,24 @@ flowchart LR
 * **前端與品牌設計**：零框架負擔的原生 `HTML / CSS / Vanilla JS` + `Chart.js`，統一淺色 Design System、Steam `460×215` 完整封面雙重備援、極簡 SVG 圖示與原創向量 Logo / Favicon。
 * **部署與品質保證**：**Vercel** 原生 Python Serverless 部署（免休眠）、**GitHub Actions CI** 自動執行 `pytest` 離線單元測試。
 
+## 專案結構
+
+```text
+game-deal-radar/
+├── api/index.py                 # FastAPI 後端 API（Vercel Serverless 入口）
+├── public/
+│   ├── index.html               # 淺色 / 深色商店前端（Vanilla JS + Chart.js）
+│   └── favicon.svg              # 原創 SVG Favicon
+├── src/game_radar/
+│   ├── schemas.py               # Pydantic 資料模型
+│   ├── fetchers.py              # Steam / CheapShark / Epic API 抓取與批次查詢
+│   └── cloud_storage.py         # Supabase REST 永久儲存 + 本地備援
+├── assets/                      # 原創向量品牌 Logo（logo.svg / logo-icon.svg）
+├── tests/test_radar.py          # pytest 離線單元測試
+├── .github/workflows/           # CI 自動測試 + 每日定時同步排程
+└── supabase_schema.sql          # Supabase PostgreSQL 建表腳本
+```
+
 ---
 
 ## 本地開發啟動
