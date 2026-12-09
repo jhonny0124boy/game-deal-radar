@@ -262,16 +262,27 @@ def search_steam_candidates(query: str, limit: int = 5, timeout: float = 10.0) -
 
 def search_steam_game_zh(query: str, timeout: float = 10.0) -> dict[str, Any] | None:
     """Search Steam Taiwan store in Traditional Chinese or English and return top match."""
+    candidates_to_try = [query.strip()]
+    cleaned = re.sub(r"[-–—:：]+", " ", query).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if cleaned and cleaned != candidates_to_try[0]:
+        candidates_to_try.append(cleaned)
+
     try:
         with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
-            resp = client.get(
-                STEAM_SEARCH_URL,
-                params={"term": query, "l": "tchinese", "cc": "tw"},
-            )
-            if resp.status_code == 200:
-                items = resp.json().get("items") or []
-                if items:
-                    return items[0]
+            for term in candidates_to_try:
+                resp = client.get(
+                    STEAM_SEARCH_URL,
+                    params={"term": term, "l": "tchinese", "cc": "tw"},
+                )
+                if resp.status_code == 200:
+                    items = resp.json().get("items") or []
+                    if items:
+                        # Prefer exact case-insensitive title match if present
+                        for it in items:
+                            if (it.get("name") or "").strip().lower() == query.strip().lower():
+                                return it
+                        return items[0]
     except Exception:
         pass
     return None
