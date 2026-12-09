@@ -461,7 +461,9 @@
       watchlist: [],
       deals: [],
       epicFree: [],
-      topSellers: null,
+      topSellers: [],
+      topPage: -1,
+      topHasMore: true,
       specials: [],
       specialsPage: -1,
       specialsHasMore: true,
@@ -573,17 +575,18 @@
 
     async function ensureChartLoaded(kind) {
       if (kind === "top") {
-        if (!state.topSellers) {
+        if (state.topPage < 0) {
           state.chartLoading = true;
           render();
           try {
-            const res = await api("/api/charts/top-sellers");
-            state.topSellers = res.items || [];
+            await loadNextTopPage();
           } finally {
             state.chartLoading = false;
+            render();
           }
+        } else {
+          render();
         }
-        render();
       } else if (kind === "specials") {
         if (state.specialsPage < 0) {
           state.chartLoading = true;
@@ -598,6 +601,22 @@
           render();
         }
       }
+    }
+
+    async function loadNextTopPage() {
+      const nextPage = state.topPage + 1;
+      const res = await api(`/api/charts/top-sellers?page=${nextPage}`);
+      const newItems = res.items || [];
+      const existingIds = new Set(state.topSellers.map((x) => x.id));
+      for (const it of newItems) {
+        if (!existingIds.has(it.id)) {
+          state.topSellers.push(it);
+          existingIds.add(it.id);
+        }
+      }
+      state.topPage = nextPage;
+      state.topHasMore = newItems.length >= 4 && state.topSellers.length < 100;
+      render();
     }
 
     async function loadNextSpecialsPage() {
@@ -798,7 +817,7 @@
       else if (state.sortBy === "rating") list.sort((a, b) => (b.rating_pct || 0) - (a.rating_pct || 0));
 
       const tracked = new Set(state.watchlist.map((w) => w.title.toLowerCase()));
-      const visible = kind === "top" ? list.slice(0, state.showCount.top) : list;
+      const visible = list;
 
       const cards = visible.map((g) => {
         const isTracked = tracked.has(g.name.toLowerCase());
@@ -878,7 +897,7 @@
         </div>
         ${genrePills}
         ${state.chartLoading ? '<div class="empty-box">正在載入遊戲資料...</div>' : `<div class="grid">${cards}</div>`}
-        ${!state.chartLoading && kind === "top" && state.showCount.top < list.length ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">顯示更多（目前 ${state.showCount.top} / ${list.length}）</button></div>` : ""}
+        ${!state.chartLoading && kind === "top" && state.topHasMore ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">載入下一頁暢銷榜（目前已載入 ${state.topSellers.length} 款）</button></div>` : ""}
         ${!state.chartLoading && kind === "specials" && state.specialsHasMore ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">載入下一頁特價（目前已載入 ${state.specials.length} 款）</button></div>` : ""}
       `;
     }
@@ -938,13 +957,12 @@
         render();
       };
       if ($("loadMoreBtn")) $("loadMoreBtn").onclick = async () => {
+        $("loadMoreBtn").disabled = true;
+        $("loadMoreBtn").textContent = "載入下一頁中...";
         if (state.page === "specials") {
-          $("loadMoreBtn").disabled = true;
-          $("loadMoreBtn").textContent = "載入下一頁中...";
           await loadNextSpecialsPage();
         } else {
-          state.showCount.top += 20;
-          render();
+          await loadNextTopPage();
         }
       };
     }

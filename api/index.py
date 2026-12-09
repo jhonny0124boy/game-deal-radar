@@ -174,11 +174,11 @@ def _attach_historical_lows(items: list[dict[str, Any]]) -> bool:
 
 
 @router.get("/charts/top-sellers")
-def charts_top_sellers(response: Response) -> dict[str, Any]:
-    items = fetch_steam_store_infinite(limit=100, page=0, filter_mode="topsellers")
+def charts_top_sellers(response: Response, page: int = Query(0, ge=0)) -> dict[str, Any]:
+    items = fetch_steam_store_infinite(limit=8, page=page, filter_mode="topsellers")
     ok = _attach_historical_lows(items)
     response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=900" if ok else "no-store"
-    return {"items": items}
+    return {"page": page, "items": items}
 
 
 @router.get("/charts/specials")
