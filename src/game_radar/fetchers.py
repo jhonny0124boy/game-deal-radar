@@ -1,6 +1,7 @@
 """Free public API fetchers for Steam/Epic prices (CheapShark) and Epic weekly free games."""
 
 import json
+import re
 from typing import Any
 
 import httpx
@@ -271,54 +272,50 @@ def search_steam_game_zh(query: str, timeout: float = 10.0) -> dict[str, Any] | 
     return None
 
 
-STEAM_TOP_SELLERS_TW_URL = (
-    "https://api.steampowered.com/IStoreTopSellersService/GetWeeklyTopSellers/v1/"
-)
+STEAM_TOP_SELLERS_SEARCH_URL = "https://store.steampowered.com/search/results/"
 
 
-def fetch_steam_top_sellers_tw(limit: int = 30, timeout: float = 15.0) -> list[dict[str, Any]]:
-    """Fetch official Steam Taiwan Top Sellers chart (ranked by revenue, matching store.steampowered.com/charts/topselling/TW)."""
+def fetch_steam_top_sellers_tw(limit: int = 100, timeout: float = 15.0) -> list[dict[str, Any]]:
+    """Fetch official Steam Taiwan Top 100 Sellers (no API key required)."""
     try:
-        input_payload = {
-            "country_code": "TW",
-            "context": {"language": "tchinese", "country_code": "TW"},
-            "data_request": {"include_assets": True, "include_basic_info": True},
-            "page_count": limit,
-        }
         with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
             resp = client.get(
-                STEAM_TOP_SELLERS_TW_URL,
-                params={"input_json": json.dumps(input_payload)},
+                STEAM_TOP_SELLERS_SEARCH_URL,
+                params={
+                    "query": "",
+                    "start": "0",
+                    "count": str(min(limit, 100)),
+                    "filter": "topsellers",
+                    "cc": "tw",
+                    "l": "tchinese",
+                    "json": "1",
+                },
             )
             if resp.status_code == 200:
-                ranks = resp.json().get("response", {}).get("ranks") or []
+                raw_items = resp.json().get("items") or []
                 items: list[dict[str, Any]] = []
-                for idx, entry in enumerate(ranks[:limit], start=1):
-                    item = entry.get("item") or {}
-                    app_id = item.get("appid") or item.get("id")
-                    if not app_id:
-                        continue
-                    best_opt = item.get("best_purchase_option") or {}
-                    final_twd = round((best_opt.get("final_price_in_cents") or 0) / 100)
-                    orig_twd = round((best_opt.get("original_price_in_cents") or final_twd * 100) / 100)
-                    discount_pct = int(best_opt.get("discount_pct") or 0)
+                for idx, entry in enumerate(raw_items[:limit], start=1):
+                    logo = entry.get("logo") or ""
+                    match = re.search(r"/apps/(\d+)/", logo)
+                    app_id = int(match.group(1)) if match else None
                     items.append(
                         {
-                            "rank": entry.get("rank") or idx,
-                            "id": app_id,
-                            "name": item.get("name", "Unknown"),
-                            "discount_pct": discount_pct,
-                            "final_price_twd": final_twd,
-                            "original_price_twd": orig_twd,
-                            "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg",
-                            "url": f"https://store.steampowered.com/app/{app_id}",
+                            "rank": idx,
+                            "id": app_id or idx,
+                            "name": entry.get("name", "Unknown"),
+                            "discount_pct": 0,
+                            "final_price_twd": None,
+                            "original_price_twd": None,
+                            "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
+                            if app_id
+                            else logo,
+                            "url": f"https://store.steampowered.com/app/{app_id}" if app_id else None,
                         }
                     )
                 if items:
                     return items
     except Exception:
         pass
-    # Safe fallback to featuredcategories top_sellers (with rank numbers)
     fallback = fetch_steam_charts(limit=limit)["top_sellers"]
     for idx, g in enumerate(fallback, start=1):
         g["rank"] = idx

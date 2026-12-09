@@ -128,7 +128,7 @@ def search_games(q: str = Query(..., min_length=1)) -> dict[str, Any]:
 
 @router.get("/charts/top-sellers")
 def charts_top_sellers() -> dict[str, Any]:
-    return {"items": fetch_steam_top_sellers_tw(limit=30)}
+    return {"items": fetch_steam_top_sellers_tw(limit=100)}
 
 
 @router.get("/charts/specials")

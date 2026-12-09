@@ -69,12 +69,16 @@
       text-align: left;
       padding: 0.65rem 0.85rem;
       border-radius: var(--radius-btn);
-      font-size: 0.92rem;
+      font-size: 0.9rem;
       font-weight: 600;
       color: var(--text-secondary);
       cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
       transition: all 0.15s ease;
     }
+    .nav-item svg { width: 16px; height: 16px; flex-shrink: 0; stroke-width: 2; }
     .nav-item:hover { background: var(--bg-muted); color: var(--text-primary); }
     .nav-item.active { background: var(--brand-soft); color: var(--brand-primary); font-weight: 700; }
 
@@ -378,11 +382,26 @@
 
     <div class="nav-label">NAVIGATION</div>
     <nav class="nav-list">
-      <button class="nav-item active" data-page="watchlist">📦 Steam 追蹤清單</button>
-      <button class="nav-item" data-page="epic">🎁 Epic 每週限免</button>
-      <button class="nav-item" data-page="top">🏆 Steam 暢銷遊戲榜</button>
-      <button class="nav-item" data-page="specials">💸 Steam 特價總覽</button>
-      <button class="nav-item" data-page="edit">⚙️ 編輯追蹤清單</button>
+      <button class="nav-item active" data-page="watchlist">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        Steam 追蹤清單
+      </button>
+      <button class="nav-item" data-page="epic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+        Epic 每週限免
+      </button>
+      <button class="nav-item" data-page="top">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+        Steam 暢銷遊戲榜
+      </button>
+      <button class="nav-item" data-page="specials">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+        Steam 特價總覽
+      </button>
+      <button class="nav-item" data-page="edit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        編輯追蹤清單
+      </button>
     </nav>
 
     <div id="storagePill" class="storage-pill">連線中...</div>
@@ -426,7 +445,7 @@
       maxPrice: 0,
       sortBy: "default",
       sortDir: "desc",
-      showCount: { top: 16 },
+      showCount: { top: 20 },
       chartInstance: null,
     };
 
@@ -458,7 +477,7 @@
       state.deals = data.deals || [];
       state.epicFree = data.epic_free || [];
       $("storagePill").textContent =
-        state.storageMode === "supabase" ? "☁️ Supabase 雲端永久儲存" : "💾 本地暫存模式";
+        state.storageMode === "supabase" ? "Supabase 雲端同步" : "本地暫存模式";
       render();
     }
 
@@ -500,7 +519,7 @@
     }
 
     async function openHistory(title) {
-      $("historyTitle").textContent = `📈 ${title} — 歷史價格（NT$）`;
+      $("historyTitle").textContent = `${title} — 歷史價格（NT$）`;
       $("historyModal").classList.add("open");
       $("historyHint").textContent = "載入中...";
       const data = await api(`/api/history?title=${encodeURIComponent(title)}`);
@@ -601,11 +620,15 @@
                 : `<span class="price-normal">NT$ ${cur.toLocaleString()}</span><span style="font-size:0.78rem;color:var(--text-secondary)">原價</span>`
               }
             </div>
-            <div class="meta-line">歷史最低：${hist != null ? `NT$ ${hist.toLocaleString()}` : "查無紀錄"} ${isLow ? '<span class="hist-low-pill">🔥 史低</span>' : ""}</div>
+            <div class="meta-line">歷史最低：${hist != null ? `NT$ ${hist.toLocaleString()}` : "查無紀錄"} ${isLow ? '<span class="hist-low-pill">史低</span>' : ""}</div>
             <div class="card-actions">
               ${d.deal_url ? `<a class="btn btn-primary btn-grow" href="${esc(d.deal_url)}" target="_blank">前往購買</a>` : ""}
-              <button class="btn btn-secondary" onclick="openHistory('${esc(d.query_title).replace(/'/g, "\\'")}')">📈</button>
-              <button class="btn btn-danger-ghost" onclick="deleteGame('${esc(d.query_title).replace(/'/g, "\\'")}')">🗑️</button>
+              <button class="btn btn-secondary" title="歷史價格" onclick="openHistory('${esc(d.query_title).replace(/'/g, "\\'")}')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              </button>
+              <button class="btn btn-danger-ghost" title="刪除" onclick="deleteGame('${esc(d.query_title).replace(/'/g, "\\'")}')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+              </button>
             </div>
           </div>`;
       }).join("");
@@ -632,7 +655,7 @@
                       <div style="font-size:0.78rem;color:var(--text-secondary);">${c.price_twd > 0 ? `NT$ ${c.price_twd.toLocaleString()}` : "免費 / 未定價"}</div>
                     </div>
                   </div>
-                  <button class="btn btn-primary" style="height:34px;" onclick="state.searchCandidates=null;addGame('${esc(c.name).replace(/'/g, "\\'")}')">➕ 加入追蹤</button>
+                  <button class="btn btn-primary" style="height:34px;" onclick="state.searchCandidates=null;addGame('${esc(c.name).replace(/'/g, "\\'")}')">加入追蹤</button>
                 </div>
               `).join("")}
             </div>`;
@@ -642,10 +665,10 @@
       return `
         <div class="toolbar">
           <div class="toolbar-group">
-            <input class="input" id="searchInput" placeholder="🔍 篩選已追蹤遊戲（中/英文）..." value="${esc(state.search)}" />
+            <input class="input" id="searchInput" placeholder="篩選已追蹤遊戲（中/英文）..." value="${esc(state.search)}" />
           </div>
           <div class="toolbar-group">
-            <input class="input" id="addInput" placeholder="➕ 搜尋並新增 Steam 遊戲（中/英文皆可）" value="${esc(state.addQuery)}" />
+            <input class="input" id="addInput" placeholder="搜尋並新增 Steam 遊戲（中/英文皆可）" value="${esc(state.addQuery)}" />
             <button class="btn btn-primary" id="addBtn">搜尋遊戲</button>
           </div>
         </div>
@@ -659,7 +682,7 @@
               <option value="discount" ${state.sortBy==="discount"?"selected":""}>依折扣排序</option>
               <option value="price" ${state.sortBy==="price"?"selected":""}>依價格排序</option>
             </select>
-            <button class="btn btn-secondary" id="sortDirBtn">${state.sortDir === "desc" ? "⬇️ 高→低" : "⬆️ 低→高"}</button>
+            <button class="btn btn-secondary" id="sortDirBtn">${state.sortDir === "desc" ? "高 → 低" : "低 → 高"}</button>
           </div>
         </div>
         ${list.length ? `<div class="grid">${cards}</div>` : `<div class="empty-box">目前沒有符合的遊戲，請點擊左側「同步最新資料」或在上方搜尋新增遊戲。</div>`}
@@ -713,27 +736,28 @@
       const cards = visible.map((g) => {
         const isTracked = tracked.has(g.name.toLowerCase());
         const meta = [];
-        if (g.rating_pct) meta.push(`👍 ${g.rating_pct}% ${g.rating_zh || ""}`);
+        if (g.rating_pct) meta.push(`好評 ${g.rating_pct}% ${g.rating_zh || ""}`);
         if (g.historical_low_twd != null) meta.push(`史低 NT$ ${g.historical_low_twd.toLocaleString()}`);
         const rankBadge = g.rank ? `<span class="badge" style="margin-right:4px;">#${g.rank}</span>` : "";
+        const priceHtml =
+          g.final_price_twd == null
+            ? `<span style="font-size:0.82rem;color:var(--text-secondary)">依 Steam 商店為準</span>`
+            : g.final_price_twd === 0
+              ? `<span class="price-sale">免費遊玩</span>`
+              : g.discount_pct > 0
+                ? `<span class="price-sale">NT$ ${g.final_price_twd.toLocaleString()}</span><span class="discount-pill">-${g.discount_pct}%</span><span class="price-orig">NT$ ${g.original_price_twd.toLocaleString()}</span>${g.is_hist_low ? '<span class="hist-low-pill">史低</span>' : ""}`
+                : `<span class="price-normal">NT$ ${g.final_price_twd.toLocaleString()}</span>`;
         return `
           <div class="card">
             <div class="cover">${g.image ? `<img src="${esc(g.image)}" alt="${esc(g.name)}" loading="lazy" onerror="this.style.display='none'"/>` : ""}</div>
             <div class="game-title" title="${esc(g.name)}">${rankBadge}${esc(g.name)}</div>
-            <div class="price-row">
-              ${g.final_price_twd === 0
-                ? `<span class="price-sale">免費遊玩</span>`
-                : g.discount_pct > 0
-                  ? `<span class="price-sale">NT$ ${g.final_price_twd.toLocaleString()}</span><span class="discount-pill">-${g.discount_pct}%</span><span class="price-orig">NT$ ${g.original_price_twd.toLocaleString()}</span>${g.is_hist_low ? '<span class="hist-low-pill">🔥 史低</span>' : ""}`
-                  : `<span class="price-normal">NT$ ${g.final_price_twd.toLocaleString()}</span>`
-              }
-            </div>
+            <div class="price-row">${priceHtml}</div>
             <div class="meta-line">${meta.join(" · ") || "&nbsp;"}</div>
             <div class="card-actions">
               ${g.url ? `<a class="btn btn-secondary btn-grow" href="${esc(g.url)}" target="_blank">Steam 商店</a>` : ""}
               ${isTracked
-                ? `<button class="btn btn-secondary" disabled>✓ 已追蹤</button>`
-                : `<button class="btn btn-primary" onclick="addGame('${esc(g.name).replace(/'/g, "\\'")}')">➕ 追蹤</button>`
+                ? `<button class="btn btn-secondary" disabled>已追蹤</button>`
+                : `<button class="btn btn-primary" onclick="addGame('${esc(g.name).replace(/'/g, "\\'")}')">追蹤</button>`
               }
             </div>
           </div>`;
@@ -747,8 +771,8 @@
             ${kind === "specials" ? '<span class="badge badge-green">含史低與好評</span>' : ""}
           </div>
           <div class="filter-bar">
-            ${kind === "top" ? `<label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>` : ""}
-            ${kind === "specials" ? `<label class="check-label"><input type="checkbox" id="histLowChk" ${state.onlyHistLow ? "checked" : ""}/> 🔥 只看史低</label>` : ""}
+            ${kind === "specials" ? `<label class="check-label"><input type="checkbox" id="histLowChk" ${state.onlyHistLow ? "checked" : ""}/> 只看史低</label>` : ""}
+            ${kind === "specials" ? `
             <select class="select" id="maxPriceSel">
               <option value="0" ${state.maxPrice===0?"selected":""}>不限預算</option>
               <option value="300" ${state.maxPrice===300?"selected":""}>NT$ 300 以下</option>
@@ -761,12 +785,13 @@
               <option value="price" ${state.sortBy==="price"?"selected":""}>依價格排序</option>
               <option value="rating" ${state.sortBy==="rating"?"selected":""}>依好評率排序</option>
             </select>
-            <button class="btn btn-secondary" id="sortDirBtn">${state.sortDir === "desc" ? "⬇️ 高→低" : "⬆️ 低→高"}</button>
+            <button class="btn btn-secondary" id="sortDirBtn">${state.sortDir === "desc" ? "高 → 低" : "低 → 高"}</button>
+            ` : ""}
           </div>
         </div>
         <div class="grid">${cards}</div>
-        ${kind === "top" && state.showCount.top < list.length ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">⬇️ 顯示更多（目前 ${state.showCount.top} / ${list.length}）</button></div>` : ""}
-        ${kind === "specials" && state.specialsHasMore ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">⬇️ 載入下一頁特價（目前已載入 ${state.specials.length} 款）</button></div>` : ""}
+        ${kind === "top" && state.showCount.top < list.length ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">顯示更多（目前 ${state.showCount.top} / ${list.length}）</button></div>` : ""}
+        ${kind === "specials" && state.specialsHasMore ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">載入下一頁特價（目前已載入 ${state.specials.length} 款）</button></div>` : ""}
       `;
     }
 
@@ -816,17 +841,9 @@
           render();
         }
       };
-      if ($("sortDirBtn")) $("sortDirBtn").onclick = async () => {
+      if ($("sortDirBtn")) $("sortDirBtn").onclick = () => {
         state.sortDir = state.sortDir === "desc" ? "asc" : "desc";
-        if (state.page === "specials") {
-          state.specials = [];
-          state.specialsPage = -1;
-          state.specialsHasMore = true;
-          $("appRoot").innerHTML = '<div class="empty-box">正在切換排序方向...</div>';
-          await loadNextSpecialsPage();
-        } else {
-          render();
-        }
+        render();
       };
       if ($("loadMoreBtn")) $("loadMoreBtn").onclick = async () => {
         if (state.page === "specials") {
@@ -834,7 +851,7 @@
           $("loadMoreBtn").textContent = "載入下一頁中...";
           await loadNextSpecialsPage();
         } else {
-          state.showCount.top += 12;
+          state.showCount.top += 20;
           render();
         }
       };
