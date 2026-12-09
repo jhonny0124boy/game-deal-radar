@@ -343,50 +343,75 @@ def _batch_fetch_steam_prices_tw(client: httpx.Client, app_ids: list[int]) -> di
     return prices
 
 
+STEAM_REVIEWS_URL = "https://store.steampowered.com/appreviews/{app_id}"
+
+
 def _enrich_app_ratings_and_lows(
     app_ids: list[int],
     fx_rate: float,
-    timeout: float = 6.0,
+    timeout: float = 5.0,
 ) -> dict[int, dict[str, Any]]:
-    """Concurrently fetch Steam rating & historical low from CheapShark (gentle concurrency to avoid 429)."""
-    target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:12]
+    """Concurrently fetch official Steam reviews (works for 100% of Steam games) + CheapShark historical lows."""
+    target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:16]
     if not target_ids:
         return {}
 
+    enriched: dict[int, dict[str, Any]] = {}
     deal_info: dict[int, dict[str, Any]] = {}
 
-    def _lookup_one(aid: int) -> tuple[int, dict[str, Any] | None]:
-        try:
-            with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as c:
+    def _lookup_one(aid: int) -> tuple[int, dict[str, Any], dict[str, Any] | None]:
+        rating_pct = 0
+        rating_zh = ""
+        cs_deal = None
+        with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as c:
+            # 1. Official Steam Reviews API (100% coverage for all Steam games/indies)
+            try:
+                sr = c.get(
+                    STEAM_REVIEWS_URL.format(app_id=aid),
+                    params={"json": "1", "language": "all", "num_per_page": "0"},
+                )
+                if sr.status_code == 200:
+                    qs = sr.json().get("query_summary") or {}
+                    total = int(qs.get("total_reviews") or 0)
+                    pos = int(qs.get("total_positive") or 0)
+                    if total > 0:
+                        rating_pct = round(pos / total * 100)
+                        rating_zh = translate_steam_rating(qs.get("review_score_desc"))
+            except Exception:
+                pass
+
+            # 2. CheapShark (best-effort for historical low)
+            try:
                 r = c.get(CHEAPSHARK_DEALS_URL, params={"steamAppID": str(aid), "storeID": "1"})
                 if r.status_code == 200:
                     arr = r.json()
                     if arr:
-                        return aid, arr[0]
-        except Exception:
-            pass
-        return aid, None
+                        cs_deal = arr[0]
+            except Exception:
+                pass
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        for aid, first_deal in pool.map(_lookup_one, target_ids):
-            if first_deal:
-                deal_info[aid] = first_deal
+        return aid, {"rating_pct": rating_pct, "rating_zh": rating_zh}, cs_deal
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for aid, rev, cs_deal in pool.map(_lookup_one, target_ids):
+            enriched[aid] = {
+                "rating_pct": rev["rating_pct"],
+                "rating_zh": rev["rating_zh"],
+                "historical_low_twd": None,
+            }
+            if cs_deal:
+                deal_info[aid] = cs_deal
 
     game_ids = [str(d.get("gameID", "")) for d in deal_info.values() if d.get("gameID")]
-    lows_map: dict[str, float] = {}
     if game_ids:
         with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as client:
             lows_map = _batch_fetch_historical_lows(client, game_ids)
+        for aid, d in deal_info.items():
+            gid = str(d.get("gameID") or "")
+            hist_usd = lows_map.get(gid)
+            if hist_usd is not None:
+                enriched[aid]["historical_low_twd"] = round(hist_usd * fx_rate)
 
-    enriched: dict[int, dict[str, Any]] = {}
-    for aid, d in deal_info.items():
-        gid = str(d.get("gameID") or "")
-        hist_usd = lows_map.get(gid)
-        enriched[aid] = {
-            "rating_pct": int(d.get("steamRatingPercent") or 0),
-            "rating_zh": translate_steam_rating(d.get("steamRatingText")),
-            "historical_low_twd": round(hist_usd * fx_rate) if hist_usd is not None else None,
-        }
     return enriched
 
 
