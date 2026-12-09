@@ -613,9 +613,8 @@
       while (attempts < 3 && added === 0) {
         attempts += 1;
         const nextPage = state.specialsPage + 1;
-        const isDesc = state.sortDir === "desc";
         const res = await api(
-          `/api/charts/specials?page=${nextPage}&sort=${encodeURIComponent(state.sortBy)}&desc=${isDesc}&genre=${encodeURIComponent(state.genre)}`
+          `/api/charts/specials?page=${nextPage}&sort=${encodeURIComponent(state.sortBy)}&desc=true&genre=${encodeURIComponent(state.genre)}`
         );
         const newItems = res.items || [];
         const existingIds = new Set(state.specials.map((x) => x.id));
