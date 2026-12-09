@@ -1,7 +1,13 @@
 """FastAPI backend for Game Deal Radar (Vercel Serverless + Local Dev)."""
 
+import os
 from pathlib import Path
+import sys
 from typing import Any
+
+ROOT_DIR = str(Path(__file__).resolve().parents[1])
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -118,9 +124,9 @@ def charts_specials() -> dict[str, Any]:
     return {"items": items}
 
 
-# Local development static serving (Vercel serves public/ automatically)
+# Local development static serving (Vercel CDN serves public/ automatically)
 PUBLIC_DIR = Path(__file__).resolve().parents[1] / "public"
-if PUBLIC_DIR.exists():
+if not os.getenv("VERCEL") and PUBLIC_DIR.exists():
     @app.get("/")
     def serve_index() -> FileResponse:
         return FileResponse(PUBLIC_DIR / "index.html")
