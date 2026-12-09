@@ -629,22 +629,25 @@ def fetch_deals_for_game(title: str, timeout: float = 15.0) -> list[GameDealSnap
     display_name = steam_match.get("name") if steam_match else title
 
     with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
-        # 1. Fetch active deals on Steam (1) and Epic Games (25)
-        params: dict[str, Any] = {"storeID": "1,25"}
-        if steam_app_id:
-            params["steamAppID"] = steam_app_id
-        else:
-            params["title"] = title
+        # 1. Fetch active deals on Steam (1) and Epic Games (25) — best-effort so DLCs/software still fall back to Steam
+        deals_payload: list[dict[str, Any]] = []
+        try:
+            params: dict[str, Any] = {"storeID": "1,25"}
+            if steam_app_id:
+                params["steamAppID"] = steam_app_id
+            else:
+                params["title"] = title
 
-        deals_resp = client.get(CHEAPSHARK_DEALS_URL, params=params)
-        deals_resp.raise_for_status()
-        deals_payload = deals_resp.json()
-
-        # Fallback to title search if steamAppID returned no deals
-        if not deals_payload and steam_app_id:
-            deals_resp = client.get(CHEAPSHARK_DEALS_URL, params={"title": title, "storeID": "1,25"})
+            deals_resp = client.get(CHEAPSHARK_DEALS_URL, params=params)
             if deals_resp.status_code == 200:
                 deals_payload = deals_resp.json()
+
+            if not deals_payload and steam_app_id:
+                deals_resp = client.get(CHEAPSHARK_DEALS_URL, params={"title": title, "storeID": "1,25"})
+                if deals_resp.status_code == 200:
+                    deals_payload = deals_resp.json()
+        except httpx.HTTPError:
+            deals_payload = []
 
         # 2. Lookup historical low via games endpoint (best-effort)
         historical_low: float | None = None
