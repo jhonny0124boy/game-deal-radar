@@ -1,5 +1,6 @@
 """Free public API fetchers for Steam/Epic prices (CheapShark) and Epic weekly free games."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 from typing import Any
@@ -317,6 +318,53 @@ def _batch_fetch_steam_prices_tw(client: httpx.Client, app_ids: list[int]) -> di
     return prices
 
 
+def _enrich_app_ratings_and_lows(
+    app_ids: list[int],
+    fx_rate: float,
+    timeout: float = 8.0,
+) -> dict[int, dict[str, Any]]:
+    """Concurrently fetch Steam rating & historical low from CheapShark for top app_ids."""
+    target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:24]
+    if not target_ids:
+        return {}
+
+    deal_info: dict[int, dict[str, Any]] = {}
+
+    def _lookup_one(aid: int) -> tuple[int, dict[str, Any] | None]:
+        try:
+            with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as c:
+                r = c.get(CHEAPSHARK_DEALS_URL, params={"steamAppID": str(aid), "storeID": "1"})
+                if r.status_code == 200:
+                    arr = r.json()
+                    if arr:
+                        return aid, arr[0]
+        except Exception:
+            pass
+        return aid, None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for aid, first_deal in pool.map(_lookup_one, target_ids):
+            if first_deal:
+                deal_info[aid] = first_deal
+
+    game_ids = [str(d.get("gameID", "")) for d in deal_info.values() if d.get("gameID")]
+    lows_map: dict[str, float] = {}
+    if game_ids:
+        with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as client:
+            lows_map = _batch_fetch_historical_lows(client, game_ids)
+
+    enriched: dict[int, dict[str, Any]] = {}
+    for aid, d in deal_info.items():
+        gid = str(d.get("gameID") or "")
+        hist_usd = lows_map.get(gid)
+        enriched[aid] = {
+            "rating_pct": int(d.get("steamRatingPercent") or 0),
+            "rating_zh": translate_steam_rating(d.get("steamRatingText")),
+            "historical_low_twd": round(hist_usd * fx_rate) if hist_usd is not None else None,
+        }
+    return enriched
+
+
 def fetch_steam_top_sellers_tw(limit: int = 100, timeout: float = 15.0) -> list[dict[str, Any]]:
     """Fetch official Steam Taiwan Top 100 Sellers with real Taiwan TWD prices and discounts."""
     try:
@@ -346,17 +394,32 @@ def fetch_steam_top_sellers_tw(limit: int = 100, timeout: float = 15.0) -> list[
                     temp_entries.append((idx, entry, app_id, logo))
 
                 price_map = _batch_fetch_steam_prices_tw(client, parsed_ids)
+                fx_rate = fetch_usd_to_twd_rate()
+                enrich_map = _enrich_app_ratings_and_lows(parsed_ids, fx_rate)
                 items: list[dict[str, Any]] = []
                 for idx, entry, app_id, logo in temp_entries:
                     p = price_map.get(app_id) if app_id else None
+                    e = enrich_map.get(app_id) if app_id else None
+                    final_twd = p["final_price_twd"] if p else None
+                    hist_twd = e["historical_low_twd"] if e else None
+                    is_hist_low = (
+                        final_twd is not None
+                        and final_twd > 0
+                        and hist_twd is not None
+                        and final_twd <= hist_twd + 5
+                    )
                     items.append(
                         {
                             "rank": idx,
                             "id": app_id or idx,
                             "name": entry.get("name", "Unknown"),
                             "discount_pct": p["discount_pct"] if p else 0,
-                            "final_price_twd": p["final_price_twd"] if p else None,
+                            "final_price_twd": final_twd,
                             "original_price_twd": p["original_price_twd"] if p else None,
+                            "historical_low_twd": hist_twd,
+                            "is_hist_low": is_hist_low,
+                            "rating_pct": e["rating_pct"] if e else 0,
+                            "rating_zh": e["rating_zh"] if e else "",
                             "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
                             if app_id
                             else logo,
