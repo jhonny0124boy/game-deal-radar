@@ -82,11 +82,19 @@ def sync_all() -> dict[str, Any]:
 
 
 @router.post("/watchlist")
-def add_or_update_watchlist(payload: WatchlistPayload) -> dict[str, str]:
-    if not payload.title.strip():
+def add_or_update_watchlist(payload: WatchlistPayload) -> dict[str, Any]:
+    title = payload.title.strip()
+    if not title:
         raise HTTPException(status_code=400, detail="遊戲名稱不可為空")
-    storage.upsert_watchlist_item(payload.title.strip(), enabled=payload.enabled)
-    return {"status": "ok", "title": payload.title.strip()}
+    storage.upsert_watchlist_item(title, enabled=payload.enabled)
+    synced = 0
+    if payload.enabled:
+        try:
+            snaps = fetch_deals_for_game(title)
+            synced = storage.insert_price_snapshots(snaps)
+        except Exception:
+            synced = 0
+    return {"status": "ok", "title": title, "synced": synced}
 
 
 @router.delete("/watchlist")
@@ -120,15 +128,27 @@ def search_games(q: str = Query(..., min_length=1)) -> dict[str, Any]:
 
 @router.get("/charts/top-sellers")
 def charts_top_sellers() -> dict[str, Any]:
+    fx_rate = fetch_usd_to_twd_rate()
     charts = fetch_steam_charts(limit=20)
-    return {"items": charts["top_sellers"]}
+    top_items = list(charts["top_sellers"])
+    seen = {x["id"] for x in top_items if x.get("id")}
+    # Enrich with top-rated popular Steam titles so the chart has 24+ well-known games
+    try:
+        extra = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=20, page=0, sort="default")
+        for g in extra:
+            if g["id"] not in seen and len(top_items) < 28:
+                top_items.append(g)
+                seen.add(g["id"])
+    except Exception:
+        pass
+    return {"items": top_items}
 
 
 @router.get("/charts/specials")
-def charts_specials(page: int = Query(0, ge=0)) -> dict[str, Any]:
+def charts_specials(page: int = Query(0, ge=0), sort: str = Query("default")) -> dict[str, Any]:
     fx_rate = fetch_usd_to_twd_rate()
-    items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=16, page=page)
-    return {"page": page, "items": items}
+    items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=16, page=page, sort=sort)
+    return {"page": page, "sort": sort, "items": items}
 
 
 # Mount under both /api and root so local dev and Vercel rewrites both resolve cleanly

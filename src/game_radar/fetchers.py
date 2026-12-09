@@ -140,13 +140,24 @@ def _batch_fetch_historical_lows(client: httpx.Client, game_ids: list[str]) -> d
     return lows
 
 
+SORT_MAP = {
+    "default": "Metacritic",
+    "discount": "Savings",
+    "price": "Price",
+    "rating": "Reviews",
+    "recent": "Recent",
+}
+
+
 def fetch_steam_specials_expanded(
     fx_rate: float = 32.5,
     limit: int = 16,
     page: int = 0,
+    sort: str = "default",
     timeout: float = 15.0,
 ) -> list[dict[str, Any]]:
-    """Fetch paginated, high-rated Steam discounted games (fast, 16 per page, no 60-item cap)."""
+    """Fetch paginated, high-rated Steam discounted games with backend sorting."""
+    sort_by = SORT_MAP.get(sort, "Metacritic")
     with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
         resp = client.get(
             CHEAPSHARK_DEALS_URL,
@@ -156,7 +167,7 @@ def fetch_steam_specials_expanded(
                 "steamRating": "75",
                 "pageSize": str(min(limit, 25)),
                 "pageNumber": str(max(page, 0)),
-                "sortBy": "Metacritic",
+                "sortBy": sort_by,
             },
         )
         resp.raise_for_status()

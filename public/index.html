@@ -422,9 +422,11 @@
       addQuery: "",
       searchCandidates: null,
       onlySale: false,
+      onlyHistLow: false,
+      maxPrice: 0,
       sortBy: "default",
       sortDir: "desc",
-      showCount: { top: 12 },
+      showCount: { top: 16 },
       chartInstance: null,
     };
 
@@ -479,9 +481,10 @@
     async function addGame(title) {
       const clean = title.trim();
       if (!clean) return;
+      showToast(`正在加入並同步「${clean}」...`);
       await api("/api/watchlist", { method: "POST", body: JSON.stringify({ title: clean, enabled: true }) });
       await loadBootstrap();
-      showToast(`已加入「${clean}」，點左側同步即可更新價格`);
+      showToast(`已加入並同步「${clean}」！`);
     }
 
     async function toggleGame(title, enabled) {
@@ -525,20 +528,26 @@
     function closeHistory() { $("historyModal").classList.remove("open"); }
 
     async function ensureChartLoaded(kind) {
-      if (kind === "top" && !state.topSellers) {
-        $("appRoot").innerHTML = '<div class="empty-box">正在載入 Steam 台灣熱門暢銷榜...</div>';
-        const res = await api("/api/charts/top-sellers");
-        state.topSellers = res.items || [];
+      if (kind === "top") {
+        if (!state.topSellers) {
+          $("appRoot").innerHTML = '<div class="empty-box">正在載入 Steam 台灣熱門暢銷榜...</div>';
+          const res = await api("/api/charts/top-sellers");
+          state.topSellers = res.items || [];
+        }
         render();
-      } else if (kind === "specials" && state.specialsPage < 0) {
-        $("appRoot").innerHTML = '<div class="empty-box">正在載入高評價 Steam 特價遊戲...</div>';
-        await loadNextSpecialsPage();
+      } else if (kind === "specials") {
+        if (state.specialsPage < 0) {
+          $("appRoot").innerHTML = '<div class="empty-box">正在載入高評價 Steam 特價遊戲...</div>';
+          await loadNextSpecialsPage();
+        } else {
+          render();
+        }
       }
     }
 
     async function loadNextSpecialsPage() {
       const nextPage = state.specialsPage + 1;
-      const res = await api(`/api/charts/specials?page=${nextPage}`);
+      const res = await api(`/api/charts/specials?page=${nextPage}&sort=${encodeURIComponent(state.sortBy)}`);
       const newItems = res.items || [];
       const existingIds = new Set(state.specials.map((x) => x.id));
       for (const it of newItems) {
@@ -684,7 +693,12 @@
 
     function renderChartPage(kind) {
       const raw = kind === "top" ? (state.topSellers || []) : (state.specials || []);
-      let list = raw.filter((g) => !state.onlySale || (g.discount_pct || 0) > 0);
+      let list = raw.filter((g) => {
+        if (state.onlySale && !(g.discount_pct > 0)) return false;
+        if (state.onlyHistLow && !g.is_hist_low) return false;
+        if (state.maxPrice > 0 && (g.final_price_twd || 0) > state.maxPrice) return false;
+        return true;
+      });
       const dir = state.sortDir === "desc" ? -1 : 1;
       if (state.sortBy === "discount") list.sort((a, b) => ((a.discount_pct || 0) - (b.discount_pct || 0)) * dir);
       if (state.sortBy === "price") list.sort((a, b) => ((a.final_price_twd || 0) - (b.final_price_twd || 0)) * dir);
@@ -730,8 +744,15 @@
           </div>
           <div class="filter-bar">
             <label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>
+            ${kind === "specials" ? `<label class="check-label"><input type="checkbox" id="histLowChk" ${state.onlyHistLow ? "checked" : ""}/> 🔥 只看史低</label>` : ""}
+            <select class="select" id="maxPriceSel">
+              <option value="0" ${state.maxPrice===0?"selected":""}>不限預算</option>
+              <option value="300" ${state.maxPrice===300?"selected":""}>NT$ 300 以下</option>
+              <option value="600" ${state.maxPrice===600?"selected":""}>NT$ 600 以下</option>
+            </select>
             <select class="select" id="sortSel">
-              <option value="default" ${state.sortBy==="default"?"selected":""}>預設排序</option>
+              <option value="default" ${state.sortBy==="default"?"selected":""}>熱門評分</option>
+              <option value="recent" ${state.sortBy==="recent"?"selected":""}>最新特價</option>
               <option value="discount" ${state.sortBy==="discount"?"selected":""}>依折扣排序</option>
               <option value="price" ${state.sortBy==="price"?"selected":""}>依價格排序</option>
               <option value="rating" ${state.sortBy==="rating"?"selected":""}>依好評率排序</option>
@@ -777,7 +798,20 @@
       if ($("addBtn")) $("addBtn").onclick = () => searchCandidates();
       if ($("addInput")) $("addInput").onkeydown = (e) => { if (e.key === "Enter") searchCandidates(); };
       if ($("saleOnlyChk")) $("saleOnlyChk").onchange = (e) => { state.onlySale = e.target.checked; render(); };
-      if ($("sortSel")) $("sortSel").onchange = (e) => { state.sortBy = e.target.value; render(); };
+      if ($("histLowChk")) $("histLowChk").onchange = (e) => { state.onlyHistLow = e.target.checked; render(); };
+      if ($("maxPriceSel")) $("maxPriceSel").onchange = (e) => { state.maxPrice = Number(e.target.value); render(); };
+      if ($("sortSel")) $("sortSel").onchange = async (e) => {
+        state.sortBy = e.target.value;
+        if (state.page === "specials") {
+          state.specials = [];
+          state.specialsPage = -1;
+          state.specialsHasMore = true;
+          $("appRoot").innerHTML = '<div class="empty-box">正在依新排序重新載入特價遊戲...</div>';
+          await loadNextSpecialsPage();
+        } else {
+          render();
+        }
+      };
       if ($("sortDirBtn")) $("sortDirBtn").onclick = () => { state.sortDir = state.sortDir === "desc" ? "asc" : "desc"; render(); };
       if ($("loadMoreBtn")) $("loadMoreBtn").onclick = async () => {
         if (state.page === "specials") {
