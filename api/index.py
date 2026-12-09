@@ -191,13 +191,17 @@ def charts_specials(
     desc: bool = Query(True),
     genre: str = Query("all"),
 ) -> dict[str, Any]:
-    items = fetch_steam_store_infinite(
-        limit=8,
-        page=page,
+    global_start = page * 8
+    block_page = global_start // 48
+    offset = global_start % 48
+    block_items = fetch_steam_store_infinite(
+        limit=48,
+        page=block_page,
         specials=True,
         genre=genre,
         sort=sort,
     )
+    items = block_items[offset : offset + 8]
     ok = _attach_historical_lows(items)
     response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=900" if ok else "no-store"
     return {"page": page, "sort": sort, "desc": desc, "genre": genre, "items": items}
