@@ -398,10 +398,6 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
         Steam 特價總覽
       </button>
-      <button class="nav-item" data-page="edit">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-        編輯追蹤清單
-      </button>
     </nav>
 
     <div id="storagePill" class="storage-pill">連線中...</div>
@@ -443,6 +439,7 @@
       searchCandidates: null,
       onlySale: false,
       onlyHistLow: false,
+      hideFree: false,
       maxPrice: 0,
       sortBy: "default",
       sortDir: "desc",
@@ -743,6 +740,7 @@
         if (state.chartSearch.trim() && !g.name.toLowerCase().includes(state.chartSearch.trim().toLowerCase())) return false;
         if (state.onlySale && !(g.discount_pct > 0)) return false;
         if (state.onlyHistLow && !g.is_hist_low) return false;
+        if (kind === "top" && state.hideFree && g.final_price_twd === 0) return false;
         if (state.maxPrice > 0 && (g.final_price_twd || 0) > state.maxPrice) return false;
         return true;
       });
@@ -794,6 +792,7 @@
           </div>
           <div class="filter-bar">
             <input class="input" id="chartSearchInput" style="width:190px;" placeholder="篩選遊戲名稱..." value="${esc(state.chartSearch)}" />
+            ${kind === "top" ? `<label class="check-label"><input type="checkbox" id="hideFreeChk" ${state.hideFree ? "checked" : ""}/> 隱藏免費遊戲</label>` : ""}
             ${kind === "specials" ? `<label class="check-label"><input type="checkbox" id="histLowChk" ${state.onlyHistLow ? "checked" : ""}/> 只看史低</label>` : ""}
             ${kind === "specials" ? `
             <select class="select" id="maxPriceSel">
@@ -851,6 +850,7 @@
       if ($("addBtn")) $("addBtn").onclick = () => searchCandidates();
       if ($("addInput")) $("addInput").onkeydown = (e) => { if (e.key === "Enter") searchCandidates(); };
       if ($("saleOnlyChk")) $("saleOnlyChk").onchange = (e) => { state.onlySale = e.target.checked; render(); };
+      if ($("hideFreeChk")) $("hideFreeChk").onchange = (e) => { state.hideFree = e.target.checked; render(); };
       if ($("histLowChk")) $("histLowChk").onchange = (e) => { state.onlyHistLow = e.target.checked; render(); };
       if ($("maxPriceSel")) $("maxPriceSel").onchange = (e) => { state.maxPrice = Number(e.target.value); render(); };
       if ($("sortSel")) $("sortSel").onchange = async (e) => {
