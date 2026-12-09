@@ -128,20 +128,8 @@ def search_games(q: str = Query(..., min_length=1)) -> dict[str, Any]:
 
 @router.get("/charts/top-sellers")
 def charts_top_sellers() -> dict[str, Any]:
-    fx_rate = fetch_usd_to_twd_rate()
     charts = fetch_steam_charts(limit=20)
-    top_items = list(charts["top_sellers"])
-    seen = {x["id"] for x in top_items if x.get("id")}
-    # Enrich with top-rated popular Steam titles so the chart has 24+ well-known games
-    try:
-        extra = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=20, page=0, sort="default")
-        for g in extra:
-            if g["id"] not in seen and len(top_items) < 28:
-                top_items.append(g)
-                seen.add(g["id"])
-    except Exception:
-        pass
-    return {"items": top_items}
+    return {"items": charts["top_sellers"]}
 
 
 @router.get("/charts/specials")

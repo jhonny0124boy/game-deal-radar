@@ -380,7 +380,7 @@
     <nav class="nav-list">
       <button class="nav-item active" data-page="watchlist">📦 Steam 追蹤清單</button>
       <button class="nav-item" data-page="epic">🎁 Epic 每週限免</button>
-      <button class="nav-item" data-page="top">🏆 Steam 台灣熱門榜</button>
+      <button class="nav-item" data-page="top">🏆 Steam 暢銷遊戲榜</button>
       <button class="nav-item" data-page="specials">💸 Steam 特價總覽</button>
       <button class="nav-item" data-page="edit">⚙️ 編輯追蹤清單</button>
     </nav>
@@ -582,7 +582,8 @@
       if (state.onlySale) list = list.filter((d) => d.discount_pct > 0);
       const dir = state.sortDir === "desc" ? -1 : 1;
       if (state.sortBy === "discount") list.sort((a, b) => (a.discount_pct - b.discount_pct) * dir);
-      if (state.sortBy === "price") list.sort((a, b) => (a.current_price_usd - b.current_price_usd) * dir);
+      else if (state.sortBy === "price") list.sort((a, b) => (a.current_price_usd - b.current_price_usd) * dir);
+      else if (state.sortDir === "asc") list.reverse();
 
       const cards = list.map((d) => {
         const cur = toTwd(d.current_price_usd);
@@ -701,8 +702,9 @@
       });
       const dir = state.sortDir === "desc" ? -1 : 1;
       if (state.sortBy === "discount") list.sort((a, b) => ((a.discount_pct || 0) - (b.discount_pct || 0)) * dir);
-      if (state.sortBy === "price") list.sort((a, b) => ((a.final_price_twd || 0) - (b.final_price_twd || 0)) * dir);
-      if (state.sortBy === "rating") list.sort((a, b) => ((a.rating_pct || 0) - (b.rating_pct || 0)) * dir);
+      else if (state.sortBy === "price") list.sort((a, b) => ((a.final_price_twd || 0) - (b.final_price_twd || 0)) * dir);
+      else if (state.sortBy === "rating") list.sort((a, b) => ((a.rating_pct || 0) - (b.rating_pct || 0)) * dir);
+      else if (state.sortDir === "asc") list.reverse();
 
       const tracked = new Set(state.watchlist.map((w) => w.title.toLowerCase()));
       const visible = kind === "top" ? list.slice(0, state.showCount.top) : list;
@@ -714,7 +716,7 @@
         if (g.historical_low_twd != null) meta.push(`史低 NT$ ${g.historical_low_twd.toLocaleString()}`);
         return `
           <div class="card">
-            <div class="cover">${g.image ? `<img src="${esc(g.image)}" alt="${esc(g.name)}" loading="lazy"/>` : ""}</div>
+            <div class="cover">${g.image ? `<img src="${esc(g.image)}" alt="${esc(g.name)}" loading="lazy" onerror="this.style.display='none'"/>` : ""}</div>
             <div class="game-title" title="${esc(g.name)}">${esc(g.name)}</div>
             <div class="price-row">
               ${g.final_price_twd === 0
@@ -738,12 +740,12 @@
       return `
         <div class="section-head">
           <div class="section-title">
-            ${kind === "top" ? "Steam 台灣熱門暢銷榜" : "Steam 特價遊戲總覽"}
+            ${kind === "top" ? "Steam 暢銷遊戲榜" : "Steam 特價遊戲總覽"}
             <span class="badge">${list.length} 款</span>
             ${kind === "specials" ? '<span class="badge badge-green">含史低與好評</span>' : ""}
           </div>
           <div class="filter-bar">
-            <label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>
+            ${kind === "top" ? `<label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>` : ""}
             ${kind === "specials" ? `<label class="check-label"><input type="checkbox" id="histLowChk" ${state.onlyHistLow ? "checked" : ""}/> 🔥 只看史低</label>` : ""}
             <select class="select" id="maxPriceSel">
               <option value="0" ${state.maxPrice===0?"selected":""}>不限預算</option>
