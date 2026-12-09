@@ -211,7 +211,25 @@
       border: 1px solid var(--border);
       margin-bottom: 0.6rem;
     }
-    .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .cover img { width: 100%; height: 100%; object-fit: contain; display: block; background: var(--bg-muted); }
+    .search-results {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 0.75rem 1rem;
+      margin-bottom: 1.25rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .search-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.45rem 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .search-item:last-child { border-bottom: none; }
+    .search-item img { width: 88px; height: 41px; object-fit: contain; border-radius: 6px; background: var(--bg-muted); }
     .game-title {
       font-size: 0.94rem;
       font-weight: 700;
@@ -397,11 +415,16 @@
       deals: [],
       epicFree: [],
       topSellers: null,
-      specials: null,
+      specials: [],
+      specialsPage: -1,
+      specialsHasMore: true,
       search: "",
+      addQuery: "",
+      searchCandidates: null,
       onlySale: false,
       sortBy: "default",
-      showCount: { top: 12, specials: 12 },
+      sortDir: "desc",
+      showCount: { top: 12 },
       chartInstance: null,
     };
 
@@ -507,12 +530,38 @@
         const res = await api("/api/charts/top-sellers");
         state.topSellers = res.items || [];
         render();
-      } else if (kind === "specials" && !state.specials) {
-        $("appRoot").innerHTML = '<div class="empty-box">正在載入 60 款 Steam 特價遊戲（含史低與好評）...</div>';
-        const res = await api("/api/charts/specials");
-        state.specials = res.items || [];
-        render();
+      } else if (kind === "specials" && state.specialsPage < 0) {
+        $("appRoot").innerHTML = '<div class="empty-box">正在載入高評價 Steam 特價遊戲...</div>';
+        await loadNextSpecialsPage();
       }
+    }
+
+    async function loadNextSpecialsPage() {
+      const nextPage = state.specialsPage + 1;
+      const res = await api(`/api/charts/specials?page=${nextPage}`);
+      const newItems = res.items || [];
+      const existingIds = new Set(state.specials.map((x) => x.id));
+      for (const it of newItems) {
+        if (!existingIds.has(it.id)) state.specials.push(it);
+      }
+      state.specialsPage = nextPage;
+      state.specialsHasMore = newItems.length >= 10;
+      render();
+    }
+
+    async function searchCandidates() {
+      const q = ($("addInput")?.value || "").trim();
+      if (!q) return;
+      state.addQuery = q;
+      state.searchCandidates = "loading";
+      render();
+      try {
+        const res = await api(`/api/search?q=${encodeURIComponent(q)}`);
+        state.searchCandidates = res.items || [];
+      } catch (e) {
+        state.searchCandidates = [];
+      }
+      render();
     }
 
     function renderWatchlistPage() {
@@ -522,8 +571,9 @@
         d.query_title.toLowerCase().includes(state.search.toLowerCase())
       );
       if (state.onlySale) list = list.filter((d) => d.discount_pct > 0);
-      if (state.sortBy === "discount") list.sort((a, b) => b.discount_pct - a.discount_pct);
-      if (state.sortBy === "price") list.sort((a, b) => a.current_price_usd - b.current_price_usd);
+      const dir = state.sortDir === "desc" ? -1 : 1;
+      if (state.sortBy === "discount") list.sort((a, b) => (a.discount_pct - b.discount_pct) * dir);
+      if (state.sortBy === "price") list.sort((a, b) => (a.current_price_usd - b.current_price_usd) * dir);
 
       const cards = list.map((d) => {
         const cur = toTwd(d.current_price_usd);
@@ -549,28 +599,59 @@
           </div>`;
       }).join("");
 
+      let candidateBox = "";
+      if (state.searchCandidates === "loading") {
+        candidateBox = `<div class="search-results">正在 Steam 台灣商店搜尋「${esc(state.addQuery)}」...</div>`;
+      } else if (Array.isArray(state.searchCandidates)) {
+        if (state.searchCandidates.length === 0) {
+          candidateBox = `<div class="search-results">在 Steam 找不到「${esc(state.addQuery)}」，建議改用英文原名搜尋。</div>`;
+        } else {
+          candidateBox = `
+            <div class="search-results">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem;">
+                <strong style="font-size:0.88rem;">請選擇要追蹤的遊戲（Steam 台灣商店搜尋結果）：</strong>
+                <button class="btn btn-secondary" style="height:28px;font-size:0.78rem;" onclick="state.searchCandidates=null;render();">關閉</button>
+              </div>
+              ${state.searchCandidates.map((c) => `
+                <div class="search-item">
+                  <div style="display:flex;align-items:center;gap:0.75rem;">
+                    ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}"/>` : ""}
+                    <div>
+                      <div style="font-weight:700;font-size:0.9rem;">${esc(c.name)}</div>
+                      <div style="font-size:0.78rem;color:var(--text-secondary);">${c.price_twd > 0 ? `NT$ ${c.price_twd.toLocaleString()}` : "免費 / 未定價"}</div>
+                    </div>
+                  </div>
+                  <button class="btn btn-primary" style="height:34px;" onclick="state.searchCandidates=null;addGame('${esc(c.name).replace(/'/g, "\\'")}')">➕ 加入追蹤</button>
+                </div>
+              `).join("")}
+            </div>`;
+        }
+      }
+
       return `
         <div class="toolbar">
           <div class="toolbar-group">
-            <input class="input" id="searchInput" placeholder="🔍 搜尋已追蹤遊戲（中/英文）..." value="${esc(state.search)}" />
+            <input class="input" id="searchInput" placeholder="🔍 篩選已追蹤遊戲（中/英文）..." value="${esc(state.search)}" />
           </div>
           <div class="toolbar-group">
-            <input class="input" id="addInput" placeholder="➕ 新增追蹤遊戲（例如：艾爾登法環、Wallpaper Engine）" />
-            <button class="btn btn-primary" id="addBtn">加入清單</button>
+            <input class="input" id="addInput" placeholder="➕ 搜尋並新增 Steam 遊戲（中/英文皆可）" value="${esc(state.addQuery)}" />
+            <button class="btn btn-primary" id="addBtn">搜尋遊戲</button>
           </div>
         </div>
+        ${candidateBox}
         <div class="section-head">
           <div class="section-title">Steam 追蹤清單 <span class="badge">${list.length} 款</span></div>
           <div class="filter-bar">
             <label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>
             <select class="select" id="sortSel">
               <option value="default" ${state.sortBy==="default"?"selected":""}>預設排序</option>
-              <option value="discount" ${state.sortBy==="discount"?"selected":""}>折扣由高到低</option>
-              <option value="price" ${state.sortBy==="price"?"selected":""}>價格由低到高</option>
+              <option value="discount" ${state.sortBy==="discount"?"selected":""}>依折扣排序</option>
+              <option value="price" ${state.sortBy==="price"?"selected":""}>依價格排序</option>
             </select>
+            <button class="btn btn-secondary" id="sortDirBtn">${state.sortDir === "desc" ? "⬇️ 高→低" : "⬆️ 低→高"}</button>
           </div>
         </div>
-        ${list.length ? `<div class="grid">${cards}</div>` : `<div class="empty-box">目前沒有符合的遊戲，請點擊左側「同步最新資料」或在上方新增遊戲。</div>`}
+        ${list.length ? `<div class="grid">${cards}</div>` : `<div class="empty-box">目前沒有符合的遊戲，請點擊左側「同步最新資料」或在上方搜尋新增遊戲。</div>`}
       `;
     }
 
@@ -604,13 +685,13 @@
     function renderChartPage(kind) {
       const raw = kind === "top" ? (state.topSellers || []) : (state.specials || []);
       let list = raw.filter((g) => !state.onlySale || (g.discount_pct || 0) > 0);
-      if (state.sortBy === "discount") list.sort((a, b) => (b.discount_pct || 0) - (a.discount_pct || 0));
-      if (state.sortBy === "price") list.sort((a, b) => (a.final_price_twd || 0) - (b.final_price_twd || 0));
-      if (state.sortBy === "rating") list.sort((a, b) => (b.rating_pct || 0) - (a.rating_pct || 0));
+      const dir = state.sortDir === "desc" ? -1 : 1;
+      if (state.sortBy === "discount") list.sort((a, b) => ((a.discount_pct || 0) - (b.discount_pct || 0)) * dir);
+      if (state.sortBy === "price") list.sort((a, b) => ((a.final_price_twd || 0) - (b.final_price_twd || 0)) * dir);
+      if (state.sortBy === "rating") list.sort((a, b) => ((a.rating_pct || 0) - (b.rating_pct || 0)) * dir);
 
       const tracked = new Set(state.watchlist.map((w) => w.title.toLowerCase()));
-      const showN = state.showCount[kind];
-      const visible = list.slice(0, showN);
+      const visible = kind === "top" ? list.slice(0, state.showCount.top) : list;
 
       const cards = visible.map((g) => {
         const isTracked = tracked.has(g.name.toLowerCase());
@@ -651,14 +732,16 @@
             <label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>
             <select class="select" id="sortSel">
               <option value="default" ${state.sortBy==="default"?"selected":""}>預設排序</option>
-              <option value="discount" ${state.sortBy==="discount"?"selected":""}>折扣由高到低</option>
-              <option value="price" ${state.sortBy==="price"?"selected":""}>價格由低到高</option>
-              <option value="rating" ${state.sortBy==="rating"?"selected":""}>好評率由高到低</option>
+              <option value="discount" ${state.sortBy==="discount"?"selected":""}>依折扣排序</option>
+              <option value="price" ${state.sortBy==="price"?"selected":""}>依價格排序</option>
+              <option value="rating" ${state.sortBy==="rating"?"selected":""}>依好評率排序</option>
             </select>
+            <button class="btn btn-secondary" id="sortDirBtn">${state.sortDir === "desc" ? "⬇️ 高→低" : "⬆️ 低→高"}</button>
           </div>
         </div>
         <div class="grid">${cards}</div>
-        ${showN < list.length ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">⬇️ 顯示更多（目前 ${showN} / ${list.length}）</button></div>` : ""}
+        ${kind === "top" && state.showCount.top < list.length ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">⬇️ 顯示更多（目前 ${state.showCount.top} / ${list.length}）</button></div>` : ""}
+        ${kind === "specials" && state.specialsHasMore ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">⬇️ 載入下一頁特價（目前已載入 ${state.specials.length} 款）</button></div>` : ""}
       `;
     }
 
@@ -691,12 +774,20 @@
 
       // Bind dynamic controls
       if ($("searchInput")) $("searchInput").oninput = (e) => { state.search = e.target.value; render(); };
-      if ($("addBtn")) $("addBtn").onclick = () => addGame($("addInput").value);
+      if ($("addBtn")) $("addBtn").onclick = () => searchCandidates();
+      if ($("addInput")) $("addInput").onkeydown = (e) => { if (e.key === "Enter") searchCandidates(); };
       if ($("saleOnlyChk")) $("saleOnlyChk").onchange = (e) => { state.onlySale = e.target.checked; render(); };
       if ($("sortSel")) $("sortSel").onchange = (e) => { state.sortBy = e.target.value; render(); };
-      if ($("loadMoreBtn")) $("loadMoreBtn").onclick = () => {
-        state.showCount[state.page] += 12;
-        render();
+      if ($("sortDirBtn")) $("sortDirBtn").onclick = () => { state.sortDir = state.sortDir === "desc" ? "asc" : "desc"; render(); };
+      if ($("loadMoreBtn")) $("loadMoreBtn").onclick = async () => {
+        if (state.page === "specials") {
+          $("loadMoreBtn").disabled = true;
+          $("loadMoreBtn").textContent = "載入下一頁中...";
+          await loadNextSpecialsPage();
+        } else {
+          state.showCount.top += 12;
+          render();
+        }
       };
     }
 

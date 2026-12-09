@@ -21,6 +21,7 @@ from src.game_radar.fetchers import (
     fetch_steam_charts,
     fetch_steam_specials_expanded,
     fetch_usd_to_twd_rate,
+    search_steam_candidates,
 )
 
 app = FastAPI(title="Game Deal Radar API", version="2.0.0")
@@ -112,17 +113,22 @@ def price_history(title: str = Query(..., min_length=1)) -> dict[str, Any]:
     }
 
 
+@router.get("/search")
+def search_games(q: str = Query(..., min_length=1)) -> dict[str, Any]:
+    return {"items": search_steam_candidates(q, limit=5)}
+
+
 @router.get("/charts/top-sellers")
 def charts_top_sellers() -> dict[str, Any]:
-    charts = fetch_steam_charts(limit=30)
+    charts = fetch_steam_charts(limit=20)
     return {"items": charts["top_sellers"]}
 
 
 @router.get("/charts/specials")
-def charts_specials() -> dict[str, Any]:
+def charts_specials(page: int = Query(0, ge=0)) -> dict[str, Any]:
     fx_rate = fetch_usd_to_twd_rate()
-    items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=60)
-    return {"items": items}
+    items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=16, page=page)
+    return {"page": page, "items": items}
 
 
 # Mount under both /api and root so local dev and Vercel rewrites both resolve cleanly

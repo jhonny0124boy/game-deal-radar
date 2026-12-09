@@ -142,18 +142,21 @@ def _batch_fetch_historical_lows(client: httpx.Client, game_ids: list[str]) -> d
 
 def fetch_steam_specials_expanded(
     fx_rate: float = 32.5,
-    limit: int = 60,
+    limit: int = 16,
+    page: int = 0,
     timeout: float = 15.0,
 ) -> list[dict[str, Any]]:
-    """Fetch 60+ live Steam discounted games with Steam rating and exact historical low."""
+    """Fetch paginated, high-rated Steam discounted games (fast, 16 per page, no 60-item cap)."""
     with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
         resp = client.get(
             CHEAPSHARK_DEALS_URL,
             params={
                 "storeID": "1",
                 "onSale": "1",
-                "pageSize": str(min(limit, 60)),
-                "sortBy": "DealRating",
+                "steamRating": "75",
+                "pageSize": str(min(limit, 25)),
+                "pageNumber": str(max(page, 0)),
+                "sortBy": "Metacritic",
             },
         )
         resp.raise_for_status()
@@ -195,6 +198,39 @@ def fetch_steam_specials_expanded(
             }
         )
     return items
+
+
+def search_steam_candidates(query: str, limit: int = 5, timeout: float = 10.0) -> list[dict[str, Any]]:
+    """Search Steam Taiwan store (ZH/EN) and return top candidate matches for user selection."""
+    if not query.strip():
+        return []
+    try:
+        with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
+            resp = client.get(
+                STEAM_SEARCH_URL,
+                params={"term": query.strip(), "l": "tchinese", "cc": "tw"},
+            )
+            if resp.status_code == 200:
+                items = resp.json().get("items") or []
+                results = []
+                for it in items[:limit]:
+                    app_id = it.get("id")
+                    price_info = it.get("price") or {}
+                    final_twd = round((price_info.get("final") or 0) / 100)
+                    results.append(
+                        {
+                            "id": app_id,
+                            "name": it.get("name", ""),
+                            "price_twd": final_twd,
+                            "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
+                            if app_id
+                            else it.get("tiny_image"),
+                        }
+                    )
+                return results
+    except Exception:
+        pass
+    return []
 
 
 def search_steam_game_zh(query: str, timeout: float = 10.0) -> dict[str, Any] | None:
@@ -247,25 +283,6 @@ def fetch_steam_charts(limit: int = 30, timeout: float = 15.0) -> dict[str, list
 
     top_sellers = _parse_featured(data.get("top_sellers", {}).get("items", []))
     specials = _parse_featured(data.get("specials", {}).get("items", []))
-    new_releases = _parse_featured(data.get("new_releases", {}).get("items", []))
-    coming_soon = _parse_featured(data.get("coming_soon", {}).get("items", []))
-
-    # Extend top_sellers & specials with additional featured items if fewer than limit
-    seen_top = {x["id"] for x in top_sellers}
-    for extra in new_releases + specials:
-        if len(top_sellers) >= limit:
-            break
-        if extra["id"] not in seen_top:
-            top_sellers.append(extra)
-            seen_top.add(extra["id"])
-
-    seen_spec = {x["id"] for x in specials}
-    for extra in top_sellers + coming_soon:
-        if len(specials) >= limit:
-            break
-        if extra["discount_pct"] > 0 and extra["id"] not in seen_spec:
-            specials.append(extra)
-            seen_spec.add(extra["id"])
 
     return {
         "top_sellers": top_sellers,
