@@ -187,6 +187,16 @@ def charts_specials(
         genre=genre,
         sort=sort,
     )
+    paid_ids = [x["id"] for x in items if (x.get("final_price_twd") or 0) > 0][:16]
+    if paid_ids:
+        fx_rate = fetch_usd_to_twd_rate()
+        lows = _enrich_app_ratings_and_lows(paid_ids, fx_rate)
+        for x in items:
+            e = lows.get(x["id"])
+            if e and e.get("historical_low_twd") is not None and x.get("final_price_twd"):
+                hist_twd = min(e["historical_low_twd"], x["final_price_twd"])
+                x["historical_low_twd"] = hist_twd
+                x["is_hist_low"] = x["final_price_twd"] <= hist_twd + 5
     response.headers["Cache-Control"] = "public, s-maxage=600, stale-while-revalidate=1800"
     return {"page": page, "sort": sort, "desc": desc, "genre": genre, "items": items}
 
