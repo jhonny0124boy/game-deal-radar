@@ -7,7 +7,11 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from src.game_radar.fetchers import fetch_steam_charts, fetch_usd_to_twd_rate
+from src.game_radar.fetchers import (
+    fetch_steam_charts,
+    fetch_steam_specials_expanded,
+    fetch_usd_to_twd_rate,
+)
 from src.game_radar.logo import render_brand_logo
 from src.game_radar.pipeline import load_watchlist, run_sync, save_watchlist
 from src.game_radar.schemas import WatchlistItem
@@ -35,6 +39,11 @@ def get_fx_rate() -> float:
 @st.cache_data(ttl=1800)
 def get_steam_charts() -> dict:
     return fetch_steam_charts(limit=30)
+
+
+@st.cache_data(ttl=1800)
+def get_steam_specials(rate: float) -> list[dict]:
+    return fetch_steam_specials_expanded(fx_rate=rate, limit=60)
 
 
 def to_twd(usd: float, rate: float) -> int:
@@ -120,8 +129,32 @@ def render_chart_grid(items: list[dict], state_key: str, section_title: str, bad
     if state_key not in st.session_state:
         st.session_state[state_key] = 12
     st.markdown(render_section_header(section_title, count=len(items), badge_html=badge_html), unsafe_allow_html=True)
+
+    # Filter & Sort bar
+    fc1, fc2, fc3 = st.columns([1.4, 1.8, 2.8], vertical_alignment="center")
+    only_sale = fc1.checkbox("只看特價中", value=False, key=f"sale_only_{state_key}")
+    sort_by = fc2.selectbox(
+        "排序方式",
+        options=["預設排序", "折扣由高到低", "價格由低到高", "好評率由高到低"],
+        label_visibility="collapsed",
+        key=f"sort_{state_key}",
+    )
+
+    processed = [g for g in items if (not only_sale or g.get("discount_pct", 0) > 0)]
+    if sort_by == "折扣由高到低":
+        processed.sort(key=lambda x: x.get("discount_pct", 0), reverse=True)
+    elif sort_by == "價格由低到高":
+        processed.sort(key=lambda x: x.get("final_price_twd", 0))
+    elif sort_by == "好評率由高到低":
+        processed.sort(key=lambda x: x.get("rating_pct", 0), reverse=True)
+
+    tracked_lower = {w.title.lower() for w in watchlist}
     show_n = st.session_state[state_key]
-    visible = items[:show_n]
+    visible = processed[:show_n]
+    if not visible:
+        st.info("目前沒有符合篩選條件的遊戲。")
+        return
+
     for i in range(0, len(visible), 4):
         cols = st.columns(4)
         for j, g in enumerate(visible[i : i + 4]):
@@ -138,11 +171,13 @@ def render_chart_grid(items: list[dict], state_key: str, section_title: str, bad
                             unsafe_allow_html=True,
                         )
                     elif g["discount_pct"] > 0:
+                        low_pill = '<span class="gdr-hist-low-pill">🔥 史低</span>' if g.get("is_hist_low") else ""
                         st.markdown(
                             f'<div class="gdr-price-row">'
                             f'<span class="gdr-price-sale">NT$ {g["final_price_twd"]:,}</span>'
                             f'<span class="gdr-discount-badge">-{g["discount_pct"]}%</span>'
                             f'<span class="gdr-price-orig">NT$ {g["original_price_twd"]:,}</span>'
+                            f'{low_pill}'
                             f'</div>',
                             unsafe_allow_html=True,
                         )
@@ -151,16 +186,38 @@ def render_chart_grid(items: list[dict], state_key: str, section_title: str, bad
                             f'<div class="gdr-price-row"><span class="gdr-price-current">NT$ {g["final_price_twd"]:,}</span></div>',
                             unsafe_allow_html=True,
                         )
-                    if g["url"]:
-                        st.link_button("Steam 商店", g["url"], use_container_width=True)
 
-    if show_n < len(items):
+                    # Rating + Historical Low meta line
+                    meta_parts = []
+                    if g.get("rating_pct"):
+                        r_text = f" {g['rating_zh']}" if g.get("rating_zh") else ""
+                        meta_parts.append(f"👍 {g['rating_pct']}%{r_text}")
+                    if g.get("historical_low_twd") is not None:
+                        meta_parts.append(f"史低 NT$ {g['historical_low_twd']:,}")
+                    meta_html = " · ".join(meta_parts) if meta_parts else "&nbsp;"
+                    st.markdown(f'<div class="gdr-meta-line">{meta_html}</div>', unsafe_allow_html=True)
+
+                    b1, b2 = st.columns([1.4, 1])
+                    if g["url"]:
+                        b1.link_button("Steam 商店", g["url"], use_container_width=True)
+                    is_tracked = g["name"].lower() in tracked_lower
+                    if is_tracked:
+                        b2.button("✓ 已追蹤", key=f"trk_{state_key}_{g['id']}_{i}_{j}", disabled=True, use_container_width=True)
+                    else:
+                        if b2.button("➕ 追蹤", key=f"trk_{state_key}_{g['id']}_{i}_{j}", use_container_width=True):
+                            updated = list(watchlist)
+                            updated.append(WatchlistItem(title=g["name"], target_price_usd=0.0, enabled=True))
+                            save_watchlist(WATCHLIST_PATH, updated)
+                            st.session_state["toast_msg"] = f"已加入追蹤「{g['name']}」，點左側同步即可更新價格"
+                            st.rerun()
+
+    if show_n < len(processed):
         if st.button(
-            f"⬇️ 顯示更多（目前 {show_n} / {len(items)}）",
+            f"⬇️ 顯示更多（目前 {show_n} / {len(processed)}）",
             key=f"more_{state_key}",
             use_container_width=True,
         ):
-            st.session_state[state_key] = min(show_n + 12, len(items))
+            st.session_state[state_key] = min(show_n + 12, len(processed))
             st.rerun()
 
 
@@ -197,6 +254,21 @@ if active_page == "📦 Steam 追蹤清單":
         or search_query.strip().lower() in d["matched_title"].lower()
         or search_query.strip().lower() in d["query_title"].lower()
     ]
+
+    wf1, wf2, _ = st.columns([1.4, 1.8, 2.8], vertical_alignment="center")
+    wl_only_sale = wf1.checkbox("只看特價中", value=False, key="wl_only_sale")
+    wl_sort = wf2.selectbox(
+        "排序方式",
+        options=["預設排序", "折扣由高到低", "價格由低到高"],
+        label_visibility="collapsed",
+        key="wl_sort",
+    )
+    if wl_only_sale:
+        filtered_deals = [d for d in filtered_deals if d["discount_pct"] > 0]
+    if wl_sort == "折扣由高到低":
+        filtered_deals.sort(key=lambda d: d["discount_pct"], reverse=True)
+    elif wl_sort == "價格由低到高":
+        filtered_deals.sort(key=lambda d: d["current_price_usd"])
 
     st.markdown(render_section_header("Steam 追蹤清單", count=len(filtered_deals)), unsafe_allow_html=True)
 
@@ -294,19 +366,19 @@ elif active_page == "🏆 Steam 台灣熱門榜":
 
 
 # ==========================================
-# Page 3: Steam Official Specials
+# Page 3: Steam Official Specials (Expanded 60+ with Rating & Historical Low)
 # ==========================================
 elif active_page == "💸 Steam 官方精選特價":
     try:
-        charts = get_steam_charts()
+        specials_expanded = get_steam_specials(fx_rate)
         render_chart_grid(
-            charts["specials"],
+            specials_expanded,
             "spec_show_count",
-            "Steam 官方精選特價",
-            badge_html='<span class="gdr-special-badge">官方折扣精選</span>',
+            "Steam 特價遊戲總覽",
+            badge_html='<span class="gdr-special-badge">60+ 款即時特價 · 含史低與好評</span>',
         )
     except Exception as exc:
-        st.warning(f"暫時無法載入 Steam 官方精選特價：{exc}")
+        st.warning(f"暫時無法載入 Steam 特價清單：{exc}")
 
 
 # ==========================================

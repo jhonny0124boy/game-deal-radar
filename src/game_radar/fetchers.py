@@ -101,6 +101,101 @@ STEAM_FEATURED_URL = "https://store.steampowered.com/api/featuredcategories?cc=t
 STEAM_SEARCH_URL = "https://store.steampowered.com/api/storesearch/"
 STEAM_CHART_SEARCH_URL = "https://store.steampowered.com/search/results/"
 
+RATING_ZH_MAP = {
+    "Overwhelmingly Positive": "壓倒性好評",
+    "Very Positive": "極度好評",
+    "Positive": "好評",
+    "Mostly Positive": "大多好評",
+    "Mixed": "褒貶不一",
+    "Mostly Negative": "大多負評",
+    "Negative": "負評",
+    "Very Negative": "極度負評",
+    "Overwhelmingly Negative": "壓倒性負評",
+}
+
+
+def translate_steam_rating(rating_text: str | None) -> str:
+    if not rating_text:
+        return ""
+    return RATING_ZH_MAP.get(rating_text, rating_text)
+
+
+def _batch_fetch_historical_lows(client: httpx.Client, game_ids: list[str]) -> dict[str, float]:
+    """Batch-fetch cheapestPriceEver for up to N CheapShark gameIDs (25 per call)."""
+    lows: dict[str, float] = {}
+    unique_ids = [gid for gid in dict.fromkeys(game_ids) if gid]
+    for i in range(0, len(unique_ids), 25):
+        chunk = unique_ids[i : i + 25]
+        try:
+            resp = client.get(CHEAPSHARK_GAMES_URL, params={"ids": ",".join(chunk)})
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, dict):
+                    for gid, info in data.items():
+                        price = (info.get("cheapestPriceEver") or {}).get("price")
+                        if price is not None:
+                            lows[str(gid)] = float(price)
+        except Exception:
+            continue
+    return lows
+
+
+def fetch_steam_specials_expanded(
+    fx_rate: float = 32.5,
+    limit: int = 60,
+    timeout: float = 15.0,
+) -> list[dict[str, Any]]:
+    """Fetch 60+ live Steam discounted games with Steam rating and exact historical low."""
+    with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
+        resp = client.get(
+            CHEAPSHARK_DEALS_URL,
+            params={
+                "storeID": "1",
+                "onSale": "1",
+                "pageSize": str(min(limit, 60)),
+                "sortBy": "DealRating",
+            },
+        )
+        resp.raise_for_status()
+        deals = resp.json()
+
+        game_ids = [str(d.get("gameID", "")) for d in deals if d.get("gameID")]
+        lows_map = _batch_fetch_historical_lows(client, game_ids)
+
+    items: list[dict[str, Any]] = []
+    seen_apps: set[str] = set()
+    for d in deals:
+        app_id = str(d.get("steamAppID") or "")
+        if not app_id or app_id in seen_apps:
+            continue
+        seen_apps.add(app_id)
+
+        sale_usd = float(d.get("salePrice") or 0.0)
+        norm_usd = float(d.get("normalPrice") or sale_usd)
+        gid = str(d.get("gameID") or "")
+        hist_low_usd = lows_map.get(gid)
+        is_hist_low = hist_low_usd is not None and sale_usd <= hist_low_usd + 0.05
+
+        rating_pct = int(d.get("steamRatingPercent") or 0)
+        rating_zh = translate_steam_rating(d.get("steamRatingText"))
+
+        items.append(
+            {
+                "id": int(app_id),
+                "name": d.get("title", "Unknown"),
+                "discount_pct": round(float(d.get("savings") or 0.0)),
+                "final_price_twd": round(sale_usd * fx_rate),
+                "original_price_twd": round(norm_usd * fx_rate),
+                "historical_low_twd": round(hist_low_usd * fx_rate) if hist_low_usd is not None else None,
+                "is_hist_low": is_hist_low,
+                "rating_pct": rating_pct,
+                "rating_zh": rating_zh,
+                "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg",
+                "url": f"https://store.steampowered.com/app/{app_id}",
+            }
+        )
+    return items
+
 
 def search_steam_game_zh(query: str, timeout: float = 10.0) -> dict[str, Any] | None:
     """Search Steam Taiwan store in Traditional Chinese or English and return top match."""
