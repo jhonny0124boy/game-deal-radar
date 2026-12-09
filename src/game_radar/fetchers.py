@@ -337,8 +337,8 @@ def _enrich_app_ratings_and_lows(
     fx_rate: float,
     timeout: float = 6.0,
 ) -> dict[int, dict[str, Any]]:
-    """Concurrently fetch Steam rating & historical low from CheapShark for top paid app_ids."""
-    target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:16]
+    """Concurrently fetch Steam rating & historical low from CheapShark (gentle concurrency to avoid 429)."""
+    target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:12]
     if not target_ids:
         return {}
 
@@ -356,7 +356,7 @@ def _enrich_app_ratings_and_lows(
             pass
         return aid, None
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         for aid, first_deal in pool.map(_lookup_one, target_ids):
             if first_deal:
                 deal_info[aid] = first_deal

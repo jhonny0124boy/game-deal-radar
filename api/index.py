@@ -158,8 +158,12 @@ def search_games(q: str = Query(..., min_length=1)) -> dict[str, Any]:
 
 @router.get("/charts/top-sellers")
 def charts_top_sellers(response: Response) -> dict[str, Any]:
-    response.headers["Cache-Control"] = "public, s-maxage=600, stale-while-revalidate=1800"
-    return {"items": fetch_steam_top_sellers_tw(limit=100)}
+    items = fetch_steam_top_sellers_tw(limit=100)
+    has_enriched = any(x.get("historical_low_twd") is not None for x in items)
+    response.headers["Cache-Control"] = (
+        "public, s-maxage=600, stale-while-revalidate=1800" if has_enriched else "no-store"
+    )
+    return {"items": items}
 
 
 @router.get("/charts/specials")
@@ -170,12 +174,15 @@ def charts_specials(
     desc: bool = Query(True),
     genre: str = Query("all"),
 ) -> dict[str, Any]:
-    response.headers["Cache-Control"] = "public, s-maxage=600, stale-while-revalidate=1800"
     fx_rate = fetch_usd_to_twd_rate()
     if genre and genre != "all":
         items = fetch_steam_specials_by_genre(genre=genre, fx_rate=fx_rate, limit=20, page=page)
     else:
         items = fetch_steam_specials_expanded(fx_rate=fx_rate, limit=20, page=page, sort=sort, desc=desc)
+    has_enriched = any(x.get("historical_low_twd") is not None for x in items)
+    response.headers["Cache-Control"] = (
+        "public, s-maxage=600, stale-while-revalidate=1800" if has_enriched else "no-store"
+    )
     return {"page": page, "sort": sort, "desc": desc, "genre": genre, "items": items}
 
 
