@@ -613,8 +613,9 @@
       while (attempts < 3 && added === 0) {
         attempts += 1;
         const nextPage = state.specialsPage + 1;
+        const isDesc = state.sortBy !== "price";
         const res = await api(
-          `/api/charts/specials?page=${nextPage}&sort=${encodeURIComponent(state.sortBy)}&desc=true&genre=${encodeURIComponent(state.genre)}`
+          `/api/charts/specials?page=${nextPage}&sort=${encodeURIComponent(state.sortBy)}&desc=${isDesc}&genre=${encodeURIComponent(state.genre)}`
         );
         const newItems = res.items || [];
         const existingIds = new Set(state.specials.map((x) => x.id));
@@ -665,10 +666,8 @@
         d.query_title.toLowerCase().includes(state.search.toLowerCase())
       );
       if (state.onlySale) list = list.filter((d) => d.discount_pct > 0);
-      const dir = state.sortDir === "desc" ? -1 : 1;
-      if (state.sortBy === "discount") list.sort((a, b) => (a.discount_pct - b.discount_pct) * dir);
-      else if (state.sortBy === "price") list.sort((a, b) => (a.current_price_usd - b.current_price_usd) * dir);
-      else if (state.sortDir === "asc") list.reverse();
+      if (state.sortBy === "discount") list.sort((a, b) => b.discount_pct - a.discount_pct);
+      else if (state.sortBy === "price") list.sort((a, b) => a.current_price_usd - b.current_price_usd);
 
       const cards = list.map((d) => {
         const cur = toTwd(d.current_price_usd);
@@ -754,10 +753,9 @@
             <label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>
             <select class="select" id="sortSel">
               <option value="default" ${state.sortBy==="default"?"selected":""}>預設排序</option>
-              <option value="discount" ${state.sortBy==="discount"?"selected":""}>依折扣排序</option>
-              <option value="price" ${state.sortBy==="price"?"selected":""}>依價格排序</option>
+              <option value="discount" ${state.sortBy==="discount"?"selected":""}>折扣由高到低</option>
+              <option value="price" ${state.sortBy==="price"?"selected":""}>價格由低到高</option>
             </select>
-            <button class="btn btn-secondary" id="sortDirBtn">${state.sortDir === "desc" ? "高 → 低" : "低 → 高"}</button>
             <button class="btn btn-secondary" onclick="exportWatchlist()">匯出備份</button>
           </div>
         </div>
@@ -802,11 +800,9 @@
         if (state.maxPrice > 0 && (g.final_price_twd || 0) > state.maxPrice) return false;
         return true;
       });
-      const dir = state.sortDir === "desc" ? -1 : 1;
-      if (state.sortBy === "discount") list.sort((a, b) => ((a.discount_pct || 0) - (b.discount_pct || 0)) * dir);
-      else if (state.sortBy === "price") list.sort((a, b) => ((a.final_price_twd || 0) - (b.final_price_twd || 0)) * dir);
-      else if (state.sortBy === "rating") list.sort((a, b) => ((a.rating_pct || 0) - (b.rating_pct || 0)) * dir);
-      else if (state.sortDir === "asc") list.reverse();
+      if (state.sortBy === "discount") list.sort((a, b) => (b.discount_pct || 0) - (a.discount_pct || 0));
+      else if (state.sortBy === "price") list.sort((a, b) => (a.final_price_twd || 0) - (b.final_price_twd || 0));
+      else if (state.sortBy === "rating") list.sort((a, b) => (b.rating_pct || 0) - (a.rating_pct || 0));
 
       const tracked = new Set(state.watchlist.map((w) => w.title.toLowerCase()));
       const visible = kind === "top" ? list.slice(0, state.showCount.top) : list;
@@ -880,11 +876,10 @@
             <select class="select" id="sortSel">
               <option value="default" ${state.sortBy==="default"?"selected":""}>熱門評分</option>
               <option value="recent" ${state.sortBy==="recent"?"selected":""}>最新特價</option>
-              <option value="discount" ${state.sortBy==="discount"?"selected":""}>依折扣排序</option>
-              <option value="price" ${state.sortBy==="price"?"selected":""}>依價格排序</option>
-              <option value="rating" ${state.sortBy==="rating"?"selected":""}>依好評率排序</option>
+              <option value="discount" ${state.sortBy==="discount"?"selected":""}>折扣由高到低</option>
+              <option value="price" ${state.sortBy==="price"?"selected":""}>價格由低到高</option>
+              <option value="rating" ${state.sortBy==="rating"?"selected":""}>好評率由高到低</option>
             </select>
-            <button class="btn btn-secondary" id="sortDirBtn">${state.sortDir === "desc" ? "高 → 低" : "低 → 高"}</button>
             ` : ""}
           </div>
         </div>
