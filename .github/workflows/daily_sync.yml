@@ -2,8 +2,9 @@ name: Daily Auto-Sync Deals
 
 on:
   schedule:
-    # 每天台灣時間 08:00 (UTC 00:00) 自動同步最新價格與 Epic 限免至 Supabase
-    - cron: "0 0 * * *"
+    # 避開 UTC 整點尖峰，每天台灣時間 08:17 與 20:17 各自動同步一次
+    - cron: "17 0 * * *"
+    - cron: "17 12 * * *"
   workflow_dispatch:
 
 jobs:
