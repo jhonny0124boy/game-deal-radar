@@ -827,11 +827,13 @@
         const priceHtml =
           g.final_price_twd == null
             ? `<span style="font-size:0.82rem;color:var(--text-secondary)">依 Steam 商店為準</span>`
-            : g.final_price_twd === 0
-              ? `<span class="price-sale">免費遊玩</span>`
-              : g.discount_pct > 0
-                ? `<span class="price-sale">NT$ ${g.final_price_twd.toLocaleString()}</span><span class="discount-pill">-${g.discount_pct}%</span><span class="price-orig">NT$ ${g.original_price_twd.toLocaleString()}</span>${g.is_hist_low ? '<span class="hist-low-pill">史低</span>' : ""}`
-                : `<span class="price-normal">NT$ ${g.final_price_twd.toLocaleString()}</span>`;
+            : g.final_price_twd === 0 && g.discount_pct > 0
+              ? `<span class="price-sale">限時免費</span><span class="discount-pill">-${g.discount_pct}%</span>${g.original_price_twd ? `<span class="price-orig">NT$ ${g.original_price_twd.toLocaleString()}</span>` : ""}`
+              : g.final_price_twd === 0
+                ? `<span class="price-sale">免費遊玩</span>`
+                : g.discount_pct > 0
+                  ? `<span class="price-sale">NT$ ${g.final_price_twd.toLocaleString()}</span><span class="discount-pill">-${g.discount_pct}%</span><span class="price-orig">NT$ ${g.original_price_twd.toLocaleString()}</span>${g.is_hist_low ? '<span class="hist-low-pill">史低</span>' : ""}`
+                  : `<span class="price-normal">NT$ ${g.final_price_twd.toLocaleString()}</span>`;
         return `
           <div class="card">
             <div class="cover">${g.image ? `<img src="${esc(g.image)}" data-fb="${esc(g.fallback_image || "")}" alt="${esc(g.name)}" loading="lazy" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;}else{this.style.display='none';}"/>` : ""}</div>
