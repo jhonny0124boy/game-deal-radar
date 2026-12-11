@@ -99,6 +99,12 @@ def sync_all() -> dict[str, Any]:
     }
 
 
+@router.get("/cron-sync")
+def cron_sync() -> dict[str, Any]:
+    """GET endpoint for Vercel Native Cron Jobs."""
+    return sync_all()
+
+
 @router.post("/watchlist")
 def add_or_update_watchlist(payload: WatchlistPayload) -> dict[str, Any]:
     title = payload.title.strip()
