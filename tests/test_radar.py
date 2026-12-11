@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from src.game_radar.auth import create_session_token, hash_password, is_valid_session, verify_password
 from src.game_radar.cloud_storage import CloudStorage
 from src.game_radar.fetchers import parse_cheapshark_deals, parse_epic_free_payload, translate_steam_rating
 
@@ -66,3 +67,40 @@ def test_parse_cheapshark_and_cloud_storage_local(tmp_path: Path, monkeypatch) -
     assert len(latest) == 1
     assert latest[0]["store"] == "Steam"
     assert latest[0]["current_price_usd"] == 7.49
+
+
+def test_admin_auth_and_write_protection(monkeypatch) -> None:
+    monkeypatch.setenv("SESSION_SECRET", "test-secret-key-at-least-32-bytes-long")
+    pwd_hash = hash_password("MyStrongPass123!")
+    monkeypatch.setenv("ADMIN_PASSWORD_HASH", pwd_hash)
+
+    assert verify_password("MyStrongPass123!", pwd_hash) is True
+    assert verify_password("wrong-pass", pwd_hash) is False
+
+    token = create_session_token()
+    assert is_valid_session(token) is True
+    assert is_valid_session(token + "tampered") is False
+
+    try:
+        from fastapi.testclient import TestClient
+        from api.index import app
+    except ImportError:
+        return
+
+    client = TestClient(app)
+    # Unauthenticated visitor cannot write or sync
+    assert client.post("/api/watchlist", json={"title": "Hades"}).status_code == 401
+    assert client.delete("/api/watchlist?title=Hades").status_code == 401
+    assert client.post("/api/sync").status_code == 401
+
+    # Wrong password rejected
+    assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+
+    # Correct password sets HttpOnly session cookie
+    login_res = client.post("/api/auth/login", json={"password": "MyStrongPass123!"})
+    assert login_res.status_code == 200
+    assert client.get("/api/auth/status").json()["authenticated"] is True
+
+    # Logout invalidates access
+    client.post("/api/auth/logout")
+    assert client.post("/api/watchlist", json={"title": "Hades"}).status_code == 401

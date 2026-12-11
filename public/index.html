@@ -407,7 +407,8 @@
       </div>
     </div>
 
-    <button id="syncBtn" class="btn btn-primary btn-full">同步最新資料</button>
+    <button id="syncBtn" class="btn btn-primary btn-full" style="display:none;">同步最新資料</button>
+    <div id="readonlyBadge" class="storage-pill" style="margin-top:0;display:none;">唯讀展示模式</div>
 
     <div class="nav-label">NAVIGATION</div>
     <nav class="nav-list">
@@ -430,6 +431,7 @@
     </nav>
 
     <div style="margin-top:auto;display:flex;flex-direction:column;gap:0.5rem;">
+      <button id="authBtn" class="btn btn-secondary btn-full" style="height:36px;font-size:0.82rem;">管理員登入</button>
       <button id="themeToggleBtn" class="btn btn-secondary btn-full" style="height:36px;font-size:0.82rem;">切換深色模式</button>
       <div id="storagePill" class="storage-pill" style="margin-top:0;">連線中...</div>
     </div>
@@ -451,11 +453,26 @@
     </div>
   </div>
 
+  <!-- Admin Login Modal -->
+  <div class="modal-backdrop" id="loginModal">
+    <div class="modal" style="max-width:400px;">
+      <div class="modal-head">
+        <h3>管理員登入</h3>
+        <button class="btn btn-secondary" onclick="closeLogin()">關閉</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:0.75rem;">
+        <input class="input" type="password" id="adminPwdInput" placeholder="請輸入管理員密碼" />
+        <button class="btn btn-primary btn-full" id="loginSubmitBtn">登入</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
     const state = {
       page: "watchlist",
+      isAdmin: false,
       fxRate: 32.5,
       storageMode: "local",
       watchlist: [],
@@ -494,15 +511,76 @@
 
     async function api(path, opts = {}) {
       const res = await fetch(path, {
-        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
         ...opts,
       });
+      if (res.status === 401) {
+        state.isAdmin = false;
+        updateAuthUI();
+        render();
+        throw new Error("需要管理員登入");
+      }
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     }
 
+    function updateAuthUI() {
+      $("syncBtn").style.display = state.isAdmin ? "inline-flex" : "none";
+      $("readonlyBadge").style.display = state.isAdmin ? "none" : "block";
+      $("authBtn").textContent = state.isAdmin ? "登出管理員" : "管理員登入";
+    }
+
+    function openLogin() {
+      $("adminPwdInput").value = "";
+      $("loginModal").classList.add("open");
+      setTimeout(() => $("adminPwdInput").focus(), 50);
+    }
+    function closeLogin() { $("loginModal").classList.remove("open"); }
+
+    async function submitLogin() {
+      const pwd = $("adminPwdInput").value;
+      if (!pwd) return;
+      const btn = $("loginSubmitBtn");
+      btn.disabled = true;
+      btn.textContent = "驗證中...";
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: pwd }),
+        });
+        if (!res.ok) {
+          showToast("密碼錯誤");
+          return;
+        }
+        state.isAdmin = true;
+        closeLogin();
+        updateAuthUI();
+        render();
+        showToast("已切換為管理員模式");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "登入";
+      }
+    }
+
+    async function logoutAdmin() {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+      state.isAdmin = false;
+      updateAuthUI();
+      render();
+      showToast("已登出，切回唯讀展示模式");
+    }
+
     async function loadBootstrap() {
-      const data = await api("/api/bootstrap");
+      const [authData, data] = await Promise.all([
+        fetch("/api/auth/status", { credentials: "same-origin" }).then((r) => r.json()).catch(() => ({ authenticated: false })),
+        api("/api/bootstrap"),
+      ]);
+      state.isAdmin = Boolean(authData.authenticated);
+      updateAuthUI();
       state.fxRate = data.fx_rate || 32.5;
       state.storageMode = data.storage_mode || "local";
       state.watchlist = data.watchlist || [];
@@ -703,9 +781,9 @@
               <button class="btn btn-secondary" title="歷史價格" onclick="openHistory('${esc(d.query_title).replace(/'/g, "\\'")}')">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
               </button>
-              <button class="btn btn-danger-ghost" title="刪除" onclick="deleteGame('${esc(d.query_title).replace(/'/g, "\\'")}')">
+              ${state.isAdmin ? `<button class="btn btn-danger-ghost" title="刪除" onclick="deleteGame('${esc(d.query_title).replace(/'/g, "\\'")}')">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
-              </button>
+              </button>` : ""}
             </div>
           </div>`;
       }).join("");
@@ -747,10 +825,11 @@
           <div class="toolbar-group">
             <input class="input" id="searchInput" placeholder="篩選已追蹤遊戲（中/英文）..." value="${esc(state.search)}" />
           </div>
+          ${state.isAdmin ? `
           <div class="toolbar-group">
             <input class="input" id="addInput" placeholder="搜尋並新增 Steam 遊戲（中/英文皆可）" value="${esc(state.addQuery)}" />
             <button class="btn btn-primary" id="addBtn">搜尋遊戲</button>
-          </div>
+          </div>` : ""}
         </div>
         ${candidateBox}
         <div class="section-head">
@@ -842,9 +921,10 @@
             <div class="meta-line">${meta.join(" · ") || "&nbsp;"}</div>
             <div class="card-actions">
               ${g.url ? `<a class="btn btn-secondary btn-grow" href="${esc(g.url)}" target="_blank">Steam 商店</a>` : ""}
-              ${isTracked
+              ${state.isAdmin ? (isTracked
                 ? `<button class="btn btn-secondary" disabled>已追蹤</button>`
-                : `<button class="btn btn-primary" onclick="addGame('${esc(g.name).replace(/'/g, "\\'")}')">追蹤</button>`
+                : `<button class="btn btn-primary" onclick="addGame('${esc(g.name).replace(/'/g, "\\'")}')">追蹤</button>`)
+                : ""
               }
             </div>
           </div>`;
@@ -991,6 +1071,9 @@
       applyTheme(next);
     };
 
+    $("authBtn").onclick = () => (state.isAdmin ? logoutAdmin() : openLogin());
+    $("loginSubmitBtn").onclick = submitLogin;
+    $("adminPwdInput").onkeydown = (e) => { if (e.key === "Enter") submitLogin(); };
     $("syncBtn").onclick = syncAll;
     loadBootstrap();
   </script>

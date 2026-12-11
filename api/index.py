@@ -4,16 +4,27 @@ from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import sys
+import time
 from typing import Any
 
 ROOT_DIR = str(Path(__file__).resolve().parents[1])
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
+from fastapi import APIRouter, Cookie, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+from src.game_radar.auth import (
+    COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    create_session_token,
+    is_valid_session,
+    require_admin,
+    require_admin_or_sync_token,
+    verify_password,
+)
 
 from src.game_radar.cloud_storage import CloudStorage
 from src.game_radar.fetchers import (
@@ -33,6 +44,48 @@ storage = CloudStorage()
 class WatchlistPayload(BaseModel):
     title: str
     enabled: bool = True
+
+
+class LoginPayload(BaseModel):
+    password: str
+
+
+@router.get("/auth/status")
+def auth_status(admin_session: str | None = Cookie(default=None)) -> dict[str, bool]:
+    configured = bool(os.getenv("ADMIN_PASSWORD_HASH") and os.getenv("SESSION_SECRET"))
+    return {
+        "authenticated": is_valid_session(admin_session),
+        "auth_configured": configured,
+    }
+
+
+@router.post("/auth/login")
+def auth_login(payload: LoginPayload, response: Response) -> dict[str, bool]:
+    encoded_hash = os.getenv("ADMIN_PASSWORD_HASH") or ""
+    if not encoded_hash or not os.getenv("SESSION_SECRET"):
+        raise HTTPException(status_code=503, detail="管理員登入尚未在伺服器設定")
+
+    if not verify_password(payload.password, encoded_hash):
+        time.sleep(0.4)
+        raise HTTPException(status_code=401, detail="密碼錯誤")
+
+    token = create_session_token()
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=bool(os.getenv("VERCEL")),
+        samesite="lax",
+        path="/",
+        max_age=SESSION_TTL_SECONDS,
+    )
+    return {"authenticated": True}
+
+
+@router.post("/auth/logout")
+def auth_logout(response: Response) -> dict[str, bool]:
+    response.delete_cookie(key=COOKIE_NAME, path="/")
+    return {"authenticated": False}
 
 
 @router.get("/health")
@@ -106,7 +159,7 @@ def bootstrap() -> dict[str, Any]:
     }
 
 
-@router.post("/sync")
+@router.post("/sync", dependencies=[Depends(require_admin_or_sync_token)])
 def sync_all() -> dict[str, Any]:
     watchlist = storage.get_watchlist()
     all_snapshots = []
@@ -128,13 +181,13 @@ def sync_all() -> dict[str, Any]:
     }
 
 
-@router.get("/cron-sync")
+@router.get("/cron-sync", dependencies=[Depends(require_admin_or_sync_token)])
 def cron_sync() -> dict[str, Any]:
     """GET endpoint for Vercel Native Cron Jobs."""
     return sync_all()
 
 
-@router.post("/watchlist")
+@router.post("/watchlist", dependencies=[Depends(require_admin)])
 def add_or_update_watchlist(payload: WatchlistPayload) -> dict[str, Any]:
     title = payload.title.strip()
     if not title:
@@ -150,7 +203,7 @@ def add_or_update_watchlist(payload: WatchlistPayload) -> dict[str, Any]:
     return {"status": "ok", "title": title, "synced": synced}
 
 
-@router.delete("/watchlist")
+@router.delete("/watchlist", dependencies=[Depends(require_admin)])
 def remove_watchlist(title: str = Query(..., min_length=1)) -> dict[str, str]:
     storage.delete_watchlist_item(title)
     return {"status": "deleted", "title": title}

@@ -13,4 +13,4 @@ jobs:
     steps:
       - name: Trigger Vercel /api/sync
         run: |
-          curl -fsS -X POST "https://game-deal-radar.vercel.app/api/sync"
+          curl -fsS -X POST -H "X-Sync-Token: ${{ secrets.SYNC_TOKEN }}" "https://game-deal-radar.vercel.app/api/sync"
