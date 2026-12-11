@@ -80,8 +80,15 @@ uvicorn api.index:app --reload
 
 ## 雲端部署（Vercel + Supabase）
 
-1. 在 [Supabase](https://supabase.com/) 建立免費專案，於 **SQL Editor** 執行 [`supabase_schema.sql`](supabase_schema.sql) 建立 `watchlist`、`price_snapshots`、`epic_free_games` 三張資料表。
+1. 在 [Supabase](https://supabase.com/) 建立免費專案，於 **SQL Editor** 執行 [`supabase_schema.sql`](supabase_schema.sql) 建立 `watchlist`、`price_snapshots`、`epic_free_games` 三張資料表，並啟用 **Row Level Security (RLS)** 禁止匿名角色直接寫入。
 2. 於 [Vercel](https://vercel.com/) 匯入本 Repository，在 **Environment Variables** 設定：
    * `SUPABASE_URL`：你的 Supabase Project URL
-   * `SUPABASE_KEY`：你的 Supabase Secret API Key
-3. 部署完成即可永久保存追蹤清單與歷史價格走勢。
+   * `SUPABASE_KEY`：你的 Supabase Secret API Key（僅供後端使用，絕不暴露給前端）
+   * `ADMIN_PASSWORD_HASH`：管理員密碼的 `scrypt` 雜湊值（格式：`scrypt$<salt>$<hash>`）
+   * `SESSION_SECRET`：簽署管理員 Cookie 用的隨機 32-byte 密鑰
+   * `SYNC_TOKEN`：供排程同步用的獨立隨機密鑰（與 `SESSION_SECRET` 分離）
+   * `ALLOWED_ORIGIN`：允許寫入請求的來源網域（例如 `https://game-deal-radar.vercel.app`）
+3. 權限與安全設計：
+   * **訪客唯讀展示**：未登入訪客僅可呼叫唯讀端點（`/api/bootstrap`、`/api/charts/*`、`/api/history`），所有寫入與搜尋端點（`POST/DELETE /api/watchlist`、`POST /api/sync`、`GET /api/search`）均於 FastAPI 後端回傳 `401`。
+   * **管理員登入**：透過 `scrypt` 常數時間雜湊比對驗證密碼，簽發 12 小時 `HttpOnly`、`Secure`、`SameSite=Lax` Cookie，並加上 `Origin` CSRF 檢查。
+   * **排程同步**：GitHub Actions 需於 Repository Secrets 設定與 Vercel 相同的 `SYNC_TOKEN`，透過 `X-Sync-Token` Header 觸發同步。

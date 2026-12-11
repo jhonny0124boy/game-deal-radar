@@ -33,6 +33,14 @@ CREATE TABLE IF NOT EXISTS epic_free_games (
     fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 啟用 Row Level Security (RLS) 並回收匿名/前端角色寫入權限
+-- 所有讀寫均透過 FastAPI 後端（使用 Secret Key）存取
+ALTER TABLE watchlist ENABLE ROW LEVEL SECURITY;
+ALTER TABLE price_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE epic_free_games ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE watchlist, price_snapshots, epic_free_games FROM anon, authenticated;
+
 -- 預設種子遊戲（可自行增刪）
 INSERT INTO watchlist (title, enabled) VALUES
     ('Elden Ring', TRUE),

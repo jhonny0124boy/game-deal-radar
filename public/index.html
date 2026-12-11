@@ -611,9 +611,13 @@
       const clean = title.trim();
       if (!clean) return;
       showToast(`正在加入並同步「${clean}」...`);
-      await api("/api/watchlist", { method: "POST", body: JSON.stringify({ title: clean, enabled: true }) });
-      await loadBootstrap();
-      showToast(`已加入並同步「${clean}」！`);
+      try {
+        await api("/api/watchlist", { method: "POST", body: JSON.stringify({ title: clean, enabled: true }) });
+        await loadBootstrap();
+        showToast(`已加入並同步「${clean}」！`);
+      } catch (e) {
+        showToast("加入失敗：" + e.message);
+      }
     }
 
     async function deleteGame(title) {
@@ -846,7 +850,7 @@
               <option value="discount" ${state.sortBy==="discount"?"selected":""}>折扣由高到低</option>
               <option value="price" ${state.sortBy==="price"?"selected":""}>價格由低到高</option>
             </select>
-            <button class="btn btn-secondary" onclick="exportWatchlist()">匯出備份</button>
+            ${state.isAdmin ? `<button class="btn btn-secondary" onclick="exportWatchlist()">匯出備份</button>` : ""}
           </div>
         </div>
         ${list.length ? `<div class="grid">${cards}</div>` : `<div class="empty-box">目前沒有符合的遊戲，請點擊左側「同步最新資料」或在上方搜尋新增遊戲。</div>`}
@@ -921,10 +925,11 @@
             <div class="meta-line">${meta.join(" · ") || "&nbsp;"}</div>
             <div class="card-actions">
               ${g.url ? `<a class="btn btn-secondary btn-grow" href="${esc(g.url)}" target="_blank">Steam 商店</a>` : ""}
-              ${state.isAdmin ? (isTracked
-                ? `<button class="btn btn-secondary" disabled>已追蹤</button>`
-                : `<button class="btn btn-primary" onclick="addGame('${esc(g.name).replace(/'/g, "\\'")}')">追蹤</button>`)
-                : ""
+              ${state.isAdmin
+                ? (isTracked
+                    ? `<button class="btn btn-secondary" disabled>已追蹤</button>`
+                    : `<button class="btn btn-primary" onclick="addGame('${esc(g.name).replace(/'/g, "\\'")}')">追蹤</button>`)
+                : `<button class="btn btn-secondary" onclick="openLogin()">登入後追蹤</button>`
               }
             </div>
           </div>`;
