@@ -40,6 +40,22 @@ def health() -> dict[str, str]:
     return {"status": "ok", "storage_mode": storage.mode}
 
 
+AUTO_SYNC_HOURS = 6
+
+
+def _is_stale(deals: list[dict[str, Any]], epic_free: list[dict[str, Any]]) -> bool:
+    timestamps = [x.get("fetched_at") for x in (deals + epic_free) if x.get("fetched_at")]
+    if not timestamps:
+        return True
+    try:
+        latest_dt = datetime.fromisoformat(max(timestamps).replace("Z", "+00:00"))
+        if latest_dt.tzinfo is None:
+            latest_dt = latest_dt.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) - latest_dt > timedelta(hours=AUTO_SYNC_HOURS)
+    except Exception:
+        return False
+
+
 @router.get("/bootstrap")
 def bootstrap() -> dict[str, Any]:
     fx_rate = fetch_usd_to_twd_rate()
@@ -50,6 +66,20 @@ def bootstrap() -> dict[str, Any]:
         for d in storage.get_latest_deals()
         if d["store"] == "Steam" and d["query_title"] in active_titles
     ]
+    epic_free = storage.get_epic_free_games()
+
+    if _is_stale(deals, epic_free):
+        try:
+            sync_all()
+            deals = [
+                d
+                for d in storage.get_latest_deals()
+                if d["store"] == "Steam" and d["query_title"] in active_titles
+            ]
+            epic_free = storage.get_epic_free_games()
+        except Exception:
+            pass
+
     seen_queries = {d["query_title"] for d in deals}
     for w in watchlist:
         if w.get("enabled", True) and w["title"] not in seen_queries:
@@ -67,7 +97,6 @@ def bootstrap() -> dict[str, Any]:
                     "fetched_at": "",
                 }
             )
-    epic_free = storage.get_epic_free_games()
     return {
         "fx_rate": fx_rate,
         "storage_mode": storage.mode,
