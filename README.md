@@ -50,6 +50,7 @@ game-deal-radar/
 │   ├── index.html               # 淺色 / 深色商店前端（Vanilla JS + Chart.js）
 │   └── favicon.svg              # 原創 SVG Favicon
 ├── src/game_radar/
+│   ├── auth.py                  # 管理員驗證、Cookie Session、CSRF 與排程密鑰守衛
 │   ├── schemas.py               # Pydantic 資料模型
 │   ├── fetchers.py              # Steam / CheapShark / Epic API 抓取與批次查詢
 │   └── cloud_storage.py         # Supabase REST 永久儲存 + 本地備援
@@ -87,8 +88,9 @@ uvicorn api.index:app --reload
    * `ADMIN_PASSWORD_HASH`：管理員密碼的 `scrypt` 雜湊值（格式：`scrypt$<salt>$<hash>`）
    * `SESSION_SECRET`：簽署管理員 Cookie 用的隨機 32-byte 密鑰
    * `SYNC_TOKEN`：供排程同步用的獨立隨機密鑰（與 `SESSION_SECRET` 分離）
+   * `CRON_SECRET`（選用）：若啟用 Vercel 原生 Cron（`/api/cron-sync`），供 Vercel 以 `Authorization: Bearer` 呼叫同步
    * `ALLOWED_ORIGIN`：允許寫入請求的來源網域（例如 `https://game-deal-radar.vercel.app`）
 3. 權限與安全設計：
    * **訪客唯讀展示**：未登入訪客僅可呼叫唯讀端點（`/api/bootstrap`、`/api/charts/*`、`/api/history`），所有寫入與搜尋端點（`POST/DELETE /api/watchlist`、`POST /api/sync`、`GET /api/search`）均於 FastAPI 後端回傳 `401`。
    * **管理員登入**：透過 `scrypt` 常數時間雜湊比對驗證密碼，簽發 12 小時 `HttpOnly`、`Secure`、`SameSite=Lax` Cookie，並加上 `Origin` CSRF 檢查。
-   * **排程同步**：GitHub Actions 需於 Repository Secrets 設定與 Vercel 相同的 `SYNC_TOKEN`，透過 `X-Sync-Token` Header 觸發同步。
+   * **排程同步**：GitHub Actions 需於 Repository Secrets 設定與 Vercel 相同的 `SYNC_TOKEN`，透過 `X-Sync-Token` Header 觸發同步；Vercel 原生 Cron 則可透過 `CRON_SECRET` 呼叫 `/api/cron-sync`。
