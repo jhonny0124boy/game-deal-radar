@@ -752,16 +752,20 @@
       showToast("已匯出追蹤清單 JSON 備份");
     }
 
-    function renderWatchlistPage() {
+    function getFilteredWatchlist() {
       let list = state.deals.filter((d) =>
         !state.search.trim() ||
-        d.matched_title.toLowerCase().includes(state.search.toLowerCase()) ||
-        d.query_title.toLowerCase().includes(state.search.toLowerCase())
+        d.matched_title.toLowerCase().includes(state.search.trim().toLowerCase()) ||
+        d.query_title.toLowerCase().includes(state.search.trim().toLowerCase())
       );
       if (state.onlySale) list = list.filter((d) => d.discount_pct > 0);
       if (state.sortBy === "discount") list.sort((a, b) => b.discount_pct - a.discount_pct);
       else if (state.sortBy === "price") list.sort((a, b) => a.current_price_usd - b.current_price_usd);
+      return list;
+    }
 
+    function buildWatchlistResultsParts() {
+      const list = getFilteredWatchlist();
       const cards = list.map((d) => {
         const cur = toTwd(d.current_price_usd);
         const norm = toTwd(d.normal_price_usd);
@@ -792,6 +796,28 @@
           </div>`;
       }).join("");
 
+      const totalCurrentTwd = list.reduce((acc, d) => acc + toTwd(d.current_price_usd), 0);
+      const totalSavedTwd = list.reduce((acc, d) => acc + Math.max(0, toTwd(d.normal_price_usd) - toTwd(d.current_price_usd)), 0);
+      const badgesHtml = `
+        <span class="badge">${list.length} 款</span>
+        <span class="badge" style="color:var(--text-primary);">總計 NT$ ${totalCurrentTwd.toLocaleString()}</span>
+        ${totalSavedTwd > 0 ? `<span class="badge badge-green">現省 NT$ ${totalSavedTwd.toLocaleString()}</span>` : ""}
+      `;
+      const gridHtml = list.length
+        ? `<div class="grid">${cards}</div>`
+        : `<div class="empty-box">目前沒有符合的遊戲，請點擊左側「同步最新資料」或在上方搜尋新增遊戲。</div>`;
+      return { badgesHtml, gridHtml };
+    }
+
+    function updateWatchlistResults() {
+      const { badgesHtml, gridHtml } = buildWatchlistResultsParts();
+      if ($("watchlistSummaryBadges")) $("watchlistSummaryBadges").innerHTML = badgesHtml;
+      if ($("watchlistGridWrap")) $("watchlistGridWrap").innerHTML = gridHtml;
+    }
+
+    function renderWatchlistPage() {
+      const { badgesHtml, gridHtml } = buildWatchlistResultsParts();
+
       let candidateBox = "";
       if (state.searchCandidates === "loading") {
         candidateBox = `<div class="search-results">正在 Steam 台灣商店搜尋「${esc(state.addQuery)}」...</div>`;
@@ -821,9 +847,6 @@
         }
       }
 
-      const totalCurrentTwd = list.reduce((acc, d) => acc + toTwd(d.current_price_usd), 0);
-      const totalSavedTwd = list.reduce((acc, d) => acc + Math.max(0, toTwd(d.normal_price_usd) - toTwd(d.current_price_usd)), 0);
-
       return `
         <div class="toolbar">
           <div class="toolbar-group">
@@ -839,9 +862,7 @@
         <div class="section-head">
           <div class="section-title">
             Steam 追蹤清單
-            <span class="badge">${list.length} 款</span>
-            <span class="badge" style="color:var(--text-primary);">總計 NT$ ${totalCurrentTwd.toLocaleString()}</span>
-            ${totalSavedTwd > 0 ? `<span class="badge badge-green">現省 NT$ ${totalSavedTwd.toLocaleString()}</span>` : ""}
+            <span id="watchlistSummaryBadges" style="display:inline-flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">${badgesHtml}</span>
           </div>
           <div class="filter-bar">
             <label class="check-label"><input type="checkbox" id="saleOnlyChk" ${state.onlySale ? "checked" : ""}/> 只看特價中</label>
@@ -853,7 +874,7 @@
             ${state.isAdmin ? `<button class="btn btn-secondary" onclick="exportWatchlist()">匯出備份</button>` : ""}
           </div>
         </div>
-        ${list.length ? `<div class="grid">${cards}</div>` : `<div class="empty-box">目前沒有符合的遊戲，請點擊左側「同步最新資料」或在上方搜尋新增遊戲。</div>`}
+        <div id="watchlistGridWrap">${gridHtml}</div>
       `;
     }
 
@@ -884,10 +905,11 @@
       `;
     }
 
-    function renderChartPage(kind) {
+    function getFilteredCharts(kind) {
       const raw = kind === "top" ? (state.topSellers || []) : (state.specials || []);
+      const q = state.chartSearch.trim().toLowerCase();
       let list = raw.filter((g) => {
-        if (state.chartSearch.trim() && !g.name.toLowerCase().includes(state.chartSearch.trim().toLowerCase())) return false;
+        if (q && !g.name.toLowerCase().includes(q)) return false;
         if (state.onlySale && !(g.discount_pct > 0)) return false;
         if (state.onlyHistLow && !g.is_hist_low) return false;
         if (kind === "top" && state.hideFree && g.final_price_twd === 0) return false;
@@ -897,11 +919,13 @@
       if (state.sortBy === "discount") list.sort((a, b) => (b.discount_pct || 0) - (a.discount_pct || 0));
       else if (state.sortBy === "price") list.sort((a, b) => (a.final_price_twd || 0) - (b.final_price_twd || 0));
       else if (state.sortBy === "rating") list.sort((a, b) => (b.rating_pct || 0) - (a.rating_pct || 0));
+      return list;
+    }
 
+    function buildChartResultsParts(kind) {
+      const list = getFilteredCharts(kind);
       const tracked = new Set(state.watchlist.map((w) => w.title.toLowerCase()));
-      const visible = list;
-
-      const cards = visible.map((g) => {
+      const cards = list.map((g) => {
         const isTracked = tracked.has(g.name.toLowerCase());
         const meta = [];
         if (g.rating_pct) meta.push(`好評 ${g.rating_pct}% ${g.rating_zh || ""}`);
@@ -935,6 +959,44 @@
           </div>`;
       }).join("");
 
+      const gridHtml = state.chartLoading
+        ? '<div class="empty-box">正在載入遊戲資料...</div>'
+        : list.length
+          ? `<div class="grid">${cards}</div>`
+          : '<div class="empty-box">找不到符合篩選條件的遊戲，可調整關鍵字或點擊下方載入下一頁。</div>';
+
+      const loadMoreHtml =
+        !state.chartLoading && kind === "top" && state.topHasMore
+          ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">載入下一頁暢銷榜（目前已載入 ${state.topSellers.length} 款）</button></div>`
+          : !state.chartLoading && kind === "specials" && state.specialsHasMore
+            ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">載入下一頁特價（目前已載入 ${state.specials.length} 款）</button></div>`
+            : "";
+
+      return { count: list.length, resultsHtml: `${gridHtml}${loadMoreHtml}` };
+    }
+
+    function bindLoadMoreBtn() {
+      if ($("loadMoreBtn")) $("loadMoreBtn").onclick = async () => {
+        $("loadMoreBtn").disabled = true;
+        $("loadMoreBtn").textContent = "載入下一頁中...";
+        if (state.page === "specials") {
+          await loadNextSpecialsPage();
+        } else {
+          await loadNextTopPage();
+        }
+      };
+    }
+
+    function updateChartResults(kind) {
+      const { count, resultsHtml } = buildChartResultsParts(kind);
+      if ($("chartCountBadge")) $("chartCountBadge").textContent = `${count} 款`;
+      if ($("chartResultsWrap")) $("chartResultsWrap").innerHTML = resultsHtml;
+      bindLoadMoreBtn();
+    }
+
+    function renderChartPage(kind) {
+      const { count, resultsHtml } = buildChartResultsParts(kind);
+
       const genrePills = kind === "specials" ? `
         <div class="genre-bar">
           ${[
@@ -958,7 +1020,7 @@
         <div class="section-head">
           <div class="section-title">
             ${kind === "top" ? "Steam 暢銷遊戲榜" : "Steam 特價遊戲總覽"}
-            <span class="badge">${list.length} 款</span>
+            <span class="badge" id="chartCountBadge">${count} 款</span>
             ${kind === "specials" ? '<span class="badge badge-green">含史低與好評</span>' : ""}
           </div>
           <div class="filter-bar">
@@ -982,10 +1044,22 @@
           </div>
         </div>
         ${genrePills}
-        ${state.chartLoading ? '<div class="empty-box">正在載入遊戲資料...</div>' : `<div class="grid">${cards}</div>`}
-        ${!state.chartLoading && kind === "top" && state.topHasMore ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">載入下一頁暢銷榜（目前已載入 ${state.topSellers.length} 款）</button></div>` : ""}
-        ${!state.chartLoading && kind === "specials" && state.specialsHasMore ? `<div style="margin-top:1.25rem"><button class="btn btn-secondary btn-full" id="loadMoreBtn">載入下一頁特價（目前已載入 ${state.specials.length} 款）</button></div>` : ""}
+        <div id="chartResultsWrap">${resultsHtml}</div>
       `;
+    }
+
+    function bindImeFilterInput(el, onCommit) {
+      if (!el) return;
+      let composing = false;
+      el.addEventListener("compositionstart", () => { composing = true; });
+      el.addEventListener("compositionend", (e) => {
+        composing = false;
+        onCommit(e.target.value);
+      });
+      el.addEventListener("input", (e) => {
+        if (composing || e.isComposing) return;
+        onCommit(e.target.value);
+      });
     }
 
     function render() {
@@ -996,10 +1070,16 @@
       else if (state.page === "specials") root.innerHTML = renderChartPage("specials");
 
       // Bind dynamic controls
-      if ($("searchInput")) $("searchInput").oninput = (e) => { state.search = e.target.value; render(); };
-      if ($("chartSearchInput")) $("chartSearchInput").oninput = (e) => { state.chartSearch = e.target.value; render(); };
+      bindImeFilterInput($("searchInput"), (val) => { state.search = val; updateWatchlistResults(); });
+      bindImeFilterInput($("chartSearchInput"), (val) => { state.chartSearch = val; updateChartResults(state.page); });
       if ($("addBtn")) $("addBtn").onclick = () => searchCandidates();
-      if ($("addInput")) $("addInput").onkeydown = (e) => { if (e.key === "Enter") searchCandidates(); };
+      if ($("addInput")) {
+        $("addInput").oninput = (e) => { state.addQuery = e.target.value; };
+        $("addInput").onkeydown = (e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") searchCandidates();
+        };
+      }
       if ($("saleOnlyChk")) $("saleOnlyChk").onchange = (e) => { state.onlySale = e.target.checked; render(); };
       if ($("hideFreeChk")) $("hideFreeChk").onchange = (e) => { state.hideFree = e.target.checked; render(); };
       if ($("histLowChk")) $("histLowChk").onchange = (e) => { state.onlyHistLow = e.target.checked; render(); };
@@ -1038,15 +1118,7 @@
           }
         };
       });
-      if ($("loadMoreBtn")) $("loadMoreBtn").onclick = async () => {
-        $("loadMoreBtn").disabled = true;
-        $("loadMoreBtn").textContent = "載入下一頁中...";
-        if (state.page === "specials") {
-          await loadNextSpecialsPage();
-        } else {
-          await loadNextTopPage();
-        }
-      };
+      bindLoadMoreBtn();
     }
 
     document.querySelectorAll(".nav-item").forEach((btn) => {
