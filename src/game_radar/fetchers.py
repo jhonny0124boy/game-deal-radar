@@ -278,6 +278,12 @@ def enrich_historical_lows(
     if deal_info:
         with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as client:
             lows_map = _batch_fetch_historical_lows(client, list(deal_info.values()))
+        if len(_HIST_LOW_CACHE) > 2000:
+            expired = [k for k, (ts, _) in _HIST_LOW_CACHE.items() if (now - ts) >= _HIST_LOW_TTL_SEC]
+            for k in expired:
+                _HIST_LOW_CACHE.pop(k, None)
+            if len(_HIST_LOW_CACHE) > 2000:
+                _HIST_LOW_CACHE.clear()
         for aid, gid in deal_info.items():
             hist_usd = lows_map.get(gid)
             if hist_usd is not None:

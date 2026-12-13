@@ -834,24 +834,29 @@
     }
 
     async function loadBootstrap() {
-      const [authData, data] = await Promise.all([
-        fetch("/api/auth/status", { credentials: "same-origin" }).then((r) => r.json()).catch(() => ({ authenticated: false })),
-        api("/api/bootstrap"),
-      ]);
-      state.isAdmin = Boolean(authData.authenticated);
-      updateAuthUI();
-      state.fxRate = data.fx_rate || 32.5;
-      state.storageMode = data.storage_mode || "local";
-      state.lastSyncedAt = data.last_synced_at || "";
-      state.watchlist = data.watchlist || [];
-      state.deals = data.deals || [];
-      state.epicFree = data.epic_free || [];
-      $("storagePill").textContent =
-        state.storageMode === "supabase" ? "Supabase 雲端同步" : "本地暫存模式";
-      const syncPill = $("lastSyncPill");
-      syncPill.style.display = "block";
-      syncPill.textContent = state.lastSyncedAt ? `上次同步：${state.lastSyncedAt}` : "尚未同步";
-      render();
+      try {
+        const [authData, data] = await Promise.all([
+          fetch("/api/auth/status", { credentials: "same-origin" }).then((r) => r.json()).catch(() => ({ authenticated: false })),
+          api("/api/bootstrap"),
+        ]);
+        state.isAdmin = Boolean(authData.authenticated);
+        updateAuthUI();
+        state.fxRate = data.fx_rate || 32.5;
+        state.storageMode = data.storage_mode || "local";
+        state.lastSyncedAt = data.last_synced_at || "";
+        state.watchlist = data.watchlist || [];
+        state.deals = data.deals || [];
+        state.epicFree = data.epic_free || [];
+        $("storagePill").textContent =
+          state.storageMode === "supabase" ? "Supabase 雲端同步" : "本地暫存模式";
+        const syncPill = $("lastSyncPill");
+        syncPill.style.display = "block";
+        syncPill.textContent = state.lastSyncedAt ? `上次同步：${state.lastSyncedAt}` : "尚未同步";
+        render();
+      } catch (e) {
+        $("appRoot").innerHTML = `<div class="empty-box">資料載入失敗，請重新整理頁面。</div>`;
+        showToast("載入失敗：" + e.message);
+      }
     }
 
     async function syncAll() {
@@ -1321,12 +1326,20 @@
 
     function bindLoadMoreBtn() {
       if ($("loadMoreBtn")) $("loadMoreBtn").onclick = async () => {
-        $("loadMoreBtn").disabled = true;
-        $("loadMoreBtn").textContent = "載入下一頁中...";
-        if (state.page === "specials") {
-          await loadNextSpecialsPage();
-        } else {
-          await loadNextTopPage();
+        const btn = $("loadMoreBtn");
+        const prevText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "載入下一頁中...";
+        try {
+          if (state.page === "specials") {
+            await loadNextSpecialsPage();
+          } else {
+            await loadNextTopPage();
+          }
+        } catch (e) {
+          btn.disabled = false;
+          btn.textContent = prevText;
+          showToast("載入失敗：" + e.message);
         }
       };
     }

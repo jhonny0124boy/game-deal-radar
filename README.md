@@ -28,18 +28,18 @@
 
 ```mermaid
 flowchart LR
-    A[Steam Store API<br/>台灣 Top 100 · 中文搜尋 · 台幣價] --> D[fetchers.py<br/>資料抓取與解析]
-    B[CheapShark API<br/>史低價 · 好評率 · 分頁特價] --> D
+    A[Steam Store API<br/>台灣 Top 100 · 多標籤特價 · 好評率 · 台幣價] --> D[fetchers.py<br/>資料抓取與解析]
+    B[CheapShark API<br/>非同步史低補載 · 追蹤價格快照] --> D
     C[Epic Games API<br/>每週限免 & 預告] --> D
     D --> E[api/index.py<br/>FastAPI on Vercel Serverless]
     E <--> F[(Supabase PostgreSQL<br/>永久儲存清單與歷史快照)]
-    E <--> G[public/index.html<br/>淺色商店前端 + Chart.js]
+    E <--> G[public/index.html<br/>淺色 / 深色商店前端 + Chart.js]
 ```
 
 ## 技術棧與工程亮點
 
-* **後端與資料管線**：`Python`、`FastAPI`、`httpx`、`Pydantic v2`，透過批次查詢減少 API 延遲，並提供 `Supabase REST API` 與本地 JSON 雙模式儲存（`cloud_storage.py`）。
-* **前端與品牌設計**：零框架負擔的原生 `HTML / CSS / Vanilla JS` + `Chart.js`，統一淺色 Design System、Steam `460×215` 完整封面雙重備援、極簡 SVG 圖示與原創向量 Logo / Favicon。
+* **後端與資料管線**：`Python`、`FastAPI`、`httpx`、`Pydantic v2`，透過非同步史低端點（`/api/charts/historical-lows`）、6 小時史低快取與 1 小時匯率快取降低延遲，並提供 `Supabase REST API` 與本地 JSON 雙模式儲存（`cloud_storage.py`）。
+* **前端與品牌設計**：零框架負擔的原生 `HTML / CSS / Vanilla JS` + `Chart.js`，統一淺色 / 深色 Design System、骨架屏載入、中文 IME 組字安全即時篩選、Steam `460×215` 完整封面雙重備援、極簡 SVG 圖示與原創向量 Logo / Favicon。
 * **部署與品質保證**：**Vercel** 原生 Python Serverless 部署（免休眠）、**GitHub Actions CI** 自動執行 `pytest` 離線單元測試。
 
 ## 專案結構
@@ -53,11 +53,12 @@ game-deal-radar/
 ├── src/game_radar/
 │   ├── auth.py                  # 管理員驗證、Cookie Session、CSRF 與排程密鑰守衛
 │   ├── schemas.py               # Pydantic 資料模型
-│   ├── fetchers.py              # Steam / CheapShark / Epic API 抓取與批次查詢
+│   ├── fetchers.py              # Steam / CheapShark / Epic API 抓取、多標籤解析與快取
 │   └── cloud_storage.py         # Supabase REST 永久儲存 + 本地備援
 ├── assets/                      # 原創向量品牌 Logo（logo.svg / logo-icon.svg）
 ├── tests/test_radar.py          # pytest 離線單元測試
 ├── .github/workflows/           # CI 自動測試 + 每日定時同步排程
+├── vercel.json                  # Vercel 原生 Cron 排程設定
 └── supabase_schema.sql          # Supabase PostgreSQL 建表腳本
 ```
 
