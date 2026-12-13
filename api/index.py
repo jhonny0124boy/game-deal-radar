@@ -33,6 +33,7 @@ from src.game_radar.fetchers import (
     fetch_epic_free_games,
     fetch_steam_store_infinite,
     fetch_usd_to_twd_rate,
+    get_cached_historical_lows,
     search_steam_candidates,
 )
 
@@ -224,22 +225,19 @@ def search_games(q: str = Query(..., min_length=1)) -> dict[str, Any]:
     return {"items": search_steam_candidates(q, limit=5)}
 
 
-def _attach_historical_lows(items: list[dict[str, Any]]) -> bool:
-    """Attach clamped historical_low_twd and is_hist_low to top paid items. Returns True if any enriched."""
+def _attach_cached_historical_lows(items: list[dict[str, Any]]) -> None:
+    """Attach cached historical_low_twd and is_hist_low immediately without blocking on CheapShark."""
     paid_ids = [x["id"] for x in items if (x.get("final_price_twd") or 0) > 0][:16]
     if not paid_ids:
-        return False
+        return
     fx_rate = fetch_usd_to_twd_rate()
-    lows = enrich_historical_lows(paid_ids, fx_rate)
-    enriched_any = False
+    lows = get_cached_historical_lows(paid_ids, fx_rate)
     for x in items:
         hist_raw = lows.get(x["id"])
         if hist_raw is not None and x.get("final_price_twd"):
             hist_twd = min(hist_raw, x["final_price_twd"])
             x["historical_low_twd"] = hist_twd
             x["is_hist_low"] = x["final_price_twd"] <= hist_twd + 5
-            enriched_any = True
-    return enriched_any
 
 
 @router.get("/charts/top-sellers")
@@ -247,8 +245,8 @@ def charts_top_sellers(response: Response, page: int = Query(0, ge=0)) -> dict[s
     all_items = fetch_steam_store_infinite(limit=100, page=0, filter_mode="topsellers")
     start = page * 8
     items = all_items[start : start + 8]
-    ok = _attach_historical_lows(items)
-    response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=900" if ok else "no-store"
+    _attach_cached_historical_lows(items)
+    response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=900"
     return {"page": page, "items": items}
 
 
@@ -270,9 +268,31 @@ def charts_specials(
         sort=sort,
     )
     items = block_items[offset : offset + 8]
-    ok = _attach_historical_lows(items)
-    response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=900" if ok else "no-store"
+    _attach_cached_historical_lows(items)
+    response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=900"
     return {"page": page, "sort": sort, "genre": genre, "items": items}
+
+
+@router.get("/charts/historical-lows")
+def charts_historical_lows(response: Response, ids: str = Query(..., min_length=1)) -> dict[str, Any]:
+    """Non-blocking background endpoint for CheapShark historical lows."""
+    app_ids: list[int] = []
+    seen: set[int] = set()
+    for part in ids.split(","):
+        s = part.strip()
+        if s.isdigit():
+            val = int(s)
+            if val > 0 and val not in seen:
+                seen.add(val)
+                app_ids.append(val)
+                if len(app_ids) >= 16:
+                    break
+    if not app_ids:
+        return {"lows": {}}
+    fx_rate = fetch_usd_to_twd_rate()
+    lows = enrich_historical_lows(app_ids, fx_rate, timeout=8.0)
+    response.headers["Cache-Control"] = "public, s-maxage=1800, stale-while-revalidate=3600" if lows else "no-store"
+    return {"lows": {str(aid): twd for aid, twd in lows.items()}}
 
 
 # Mount under both /api and root so local dev and Vercel rewrites both resolve cleanly

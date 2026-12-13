@@ -6,6 +6,7 @@ from src.game_radar.auth import create_session_token, hash_password, is_valid_se
 from src.game_radar.cloud_storage import CloudStorage
 from src.game_radar.fetchers import (
     _parse_twd_int,
+    get_cached_historical_lows,
     parse_cheapshark_deals,
     parse_epic_free_payload,
     resolve_steam_tag_ids,
@@ -87,6 +88,15 @@ def test_resolve_steam_tag_ids_and_parse_twd() -> None:
     assert _parse_twd_int(None) is None
 
 
+def test_cached_historical_lows(monkeypatch) -> None:
+    import time
+    from src.game_radar import fetchers
+
+    monkeypatch.setattr(fetchers, "_HIST_LOW_CACHE", {5589670: (time.time(), 2.5)})
+    lows = get_cached_historical_lows([5589670, 9999999, 5589670], fx_rate=32.0)
+    assert lows == {5589670: 80}
+
+
 def test_admin_auth_and_write_protection(monkeypatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", "test-secret-key-at-least-32-bytes-long")
     pwd_hash = hash_password("MyStrongPass123!")
@@ -109,6 +119,7 @@ def test_admin_auth_and_write_protection(monkeypatch) -> None:
     boot_res = client.get("/api/bootstrap")
     assert boot_res.status_code == 200
     assert "last_synced_at" in boot_res.json()
+    assert client.get("/api/charts/historical-lows?ids=invalid").json() == {"lows": {}}
 
     # Unauthenticated visitor cannot write or sync
     assert client.post("/api/watchlist", json={"title": "Hades"}).status_code == 401

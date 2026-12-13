@@ -947,25 +947,58 @@
       }
     }
 
+    async function enrichChartHistoricalLows(kind, items) {
+      const targetItems = (items || []).filter((it) => it._histLowPending && Number(it.id) > 0);
+      if (!targetItems.length) return;
+      const ids = [...new Set(targetItems.map((it) => Number(it.id)))];
+      try {
+        const res = await api(`/api/charts/historical-lows?ids=${ids.join(",")}`);
+        const lows = res.lows || {};
+        for (const it of targetItems) {
+          const rawLow = lows[String(it.id)];
+          if (rawLow != null && (it.final_price_twd || 0) > 0) {
+            const histTwd = Math.min(Number(rawLow), it.final_price_twd);
+            it.historical_low_twd = histTwd;
+            it.is_hist_low = it.final_price_twd <= histTwd + 5;
+          }
+        }
+      } catch (e) {
+        // Ignore transient CheapShark lookup errors; cards still display Steam price & rating.
+      } finally {
+        for (const it of targetItems) it._histLowPending = false;
+        const activeArr = kind === "top" ? state.topSellers : state.specials;
+        if (state.page === kind && !state.chartLoading && targetItems.some((it) => activeArr.includes(it))) {
+          updateChartResults(kind);
+        }
+      }
+    }
+
     async function loadNextTopPage() {
       const nextPage = state.topPage + 1;
       const res = await api(`/api/charts/top-sellers?page=${nextPage}`);
       const newItems = res.items || [];
       const existingIds = new Set(state.topSellers.map((x) => x.id));
+      const addedItems = [];
       for (const it of newItems) {
         if (!existingIds.has(it.id)) {
+          if ((it.final_price_twd || 0) > 0 && it.historical_low_twd == null) {
+            it._histLowPending = true;
+          }
           state.topSellers.push(it);
           existingIds.add(it.id);
+          addedItems.push(it);
         }
       }
       state.topPage = nextPage;
       state.topHasMore = newItems.length >= 4 && state.topSellers.length < 100;
       render();
+      enrichChartHistoricalLows("top", addedItems);
     }
 
     async function loadNextSpecialsPage() {
       let attempts = 0;
       let added = 0;
+      const addedItems = [];
       const genreParam = state.genres.length ? state.genres.join(",") : "all";
       while (attempts < 3 && added === 0) {
         attempts += 1;
@@ -977,8 +1010,12 @@
         const existingIds = new Set(state.specials.map((x) => x.id));
         for (const it of newItems) {
           if (!existingIds.has(it.id)) {
+            if ((it.final_price_twd || 0) > 0 && it.historical_low_twd == null) {
+              it._histLowPending = true;
+            }
             state.specials.push(it);
             existingIds.add(it.id);
+            addedItems.push(it);
             added += 1;
           }
         }
@@ -987,6 +1024,7 @@
         if (!state.specialsHasMore) break;
       }
       render();
+      enrichChartHistoricalLows("specials", addedItems);
     }
 
     async function searchCandidates() {
@@ -1213,6 +1251,7 @@
         const meta = [];
         if (g.rating_pct) meta.push(`好評 ${g.rating_pct}% ${g.rating_zh || ""}`);
         if (g.historical_low_twd != null) meta.push(`史低 NT$ ${g.historical_low_twd.toLocaleString()}`);
+        else if (g._histLowPending) meta.push("史低查詢中...");
         const rankBadge = g.rank ? `<span class="badge" style="margin-right:4px;">#${g.rank}</span>` : "";
         const priceHtml =
           g.final_price_twd == null
@@ -1311,7 +1350,7 @@
           <button class="genre-pill ${state.genres.length === 0 ? "active" : ""}" data-genre="all">全部類型</button>
           ${visibleGenres.map(([val, label]) => `<button class="genre-pill ${state.genres.includes(val) ? "active" : ""}" data-genre="${val}">${label}</button>`).join("")}
           <button class="genre-pill pill-more" id="toggleGenresBtn">${expanded ? "收合標籤" : `更多標籤 (+${extraCount})`}</button>
-          ${state.genres.length > 0 ? `<button class="genre-pill pill-clear" id="clearGenresBtn">已選 ${state.genres.length} 項（交集）· 清除</button>` : ""}
+          ${state.genres.length > 0 ? `<button class="genre-pill pill-clear" id="clearGenresBtn">${state.genres.length > 1 ? `已選 ${state.genres.length} 項（交集）· 清除` : "已選 1 項 · 清除"}</button>` : ""}
         </div>`;
     }
 

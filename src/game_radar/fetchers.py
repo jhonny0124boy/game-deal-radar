@@ -220,26 +220,32 @@ _HIST_LOW_CACHE: dict[int, tuple[float, float]] = {}
 _HIST_LOW_TTL_SEC = 21600.0  # 6 hours
 
 
+def get_cached_historical_lows(app_ids: list[int], fx_rate: float) -> dict[int, int]:
+    """Return cached CheapShark historical lows (TWD) without performing network calls."""
+    now = time.time()
+    result: dict[int, int] = {}
+    for aid in dict.fromkeys(app_ids):
+        if not aid:
+            continue
+        cached = _HIST_LOW_CACHE.get(aid)
+        if cached and (now - cached[0]) < _HIST_LOW_TTL_SEC:
+            result[aid] = round(cached[1] * fx_rate)
+    return result
+
+
 def enrich_historical_lows(
     app_ids: list[int],
     fx_rate: float,
-    timeout: float = 5.0,
+    timeout: float = 8.0,
 ) -> dict[int, int]:
-    """Cached CheapShark historical-low lookup (max 8 uncached per call to stay under rate limits)."""
+    """Cached CheapShark historical-low lookup (max 12 uncached per call with timeout retry)."""
     unique_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:16]
     if not unique_ids:
         return {}
 
     now = time.time()
-    result: dict[int, int] = {}
-    to_fetch: list[int] = []
-
-    for aid in unique_ids:
-        cached = _HIST_LOW_CACHE.get(aid)
-        if cached and (now - cached[0]) < _HIST_LOW_TTL_SEC:
-            result[aid] = round(cached[1] * fx_rate)
-        elif len(to_fetch) < 8:
-            to_fetch.append(aid)
+    result = get_cached_historical_lows(unique_ids, fx_rate)
+    to_fetch = [aid for aid in unique_ids if aid not in result][:12]
 
     if not to_fetch:
         return result
@@ -247,18 +253,24 @@ def enrich_historical_lows(
     deal_info: dict[int, str] = {}
 
     def _lookup_one(aid: int) -> tuple[int, str | None]:
-        try:
-            with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as c:
-                r = _get_with_429_retry(c, CHEAPSHARK_DEALS_URL, {"steamAppID": str(aid), "storeID": "1"})
-                if r.status_code == 200:
-                    arr = r.json()
-                    if arr and arr[0].get("gameID"):
-                        return aid, str(arr[0]["gameID"])
-        except Exception:
-            pass
+        for attempt in range(2):
+            try:
+                with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as c:
+                    r = _get_with_429_retry(c, CHEAPSHARK_DEALS_URL, {"steamAppID": str(aid), "storeID": "1"})
+                    if r.status_code == 200:
+                        arr = r.json()
+                        if arr and arr[0].get("gameID"):
+                            return aid, str(arr[0]["gameID"])
+                    return aid, None
+            except httpx.TimeoutException:
+                if attempt == 0:
+                    time.sleep(0.5)
+                    continue
+            except Exception:
+                return aid, None
         return aid, None
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         for aid, gid in pool.map(_lookup_one, to_fetch):
             if gid:
                 deal_info[aid] = gid
