@@ -2,7 +2,6 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from html import unescape
-import json
 import re
 import time
 from typing import Any
@@ -102,9 +101,8 @@ DEFAULT_HEADERS = {
 }
 
 FX_RATE_URL = "https://open.er-api.com/v6/latest/USD"
-STEAM_FEATURED_URL = "https://store.steampowered.com/api/featuredcategories?cc=tw&l=tchinese"
 STEAM_SEARCH_URL = "https://store.steampowered.com/api/storesearch/"
-STEAM_CHART_SEARCH_URL = "https://store.steampowered.com/search/results/"
+STEAM_STORE_SEARCH_RESULTS_URL = "https://store.steampowered.com/search/results/"
 
 RATING_ZH_MAP = {
     "Overwhelmingly Positive": "壓倒性好評",
@@ -152,88 +150,6 @@ def _batch_fetch_historical_lows(client: httpx.Client, game_ids: list[str]) -> d
         except Exception:
             continue
     return lows
-
-
-SORT_MAP = {
-    "default": "Metacritic",
-    "discount": "Savings",
-    "price": "Price",
-    "rating": "Reviews",
-    "recent": "Recent",
-}
-
-
-def fetch_steam_specials_expanded(
-    fx_rate: float = 32.5,
-    limit: int = 16,
-    page: int = 0,
-    sort: str = "default",
-    desc: bool = True,
-    timeout: float = 15.0,
-) -> list[dict[str, Any]]:
-    """Fetch paginated, high-rated Steam discounted games with true backend asc/desc sorting."""
-    sort_by = SORT_MAP.get(sort, "Metacritic")
-    # CheapShark's default `desc=0` is high-to-low for Metacritic/Savings/Reviews/Recent,
-    # and low-to-high for Price. Normalize so `desc=True` always means high-to-low.
-    if sort_by == "Price":
-        cs_desc = "1" if desc else "0"
-    else:
-        cs_desc = "0" if desc else "1"
-
-    with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
-        resp = _get_with_429_retry(
-            client,
-            CHEAPSHARK_DEALS_URL,
-            {
-                "storeID": "1",
-                "onSale": "1",
-                "steamRating": "75",
-                "pageSize": str(min(limit, 25)),
-                "pageNumber": str(max(page, 0)),
-                "sortBy": sort_by,
-                "desc": cs_desc,
-            },
-        )
-        resp.raise_for_status()
-        deals = resp.json()
-
-        game_ids = [str(d.get("gameID", "")) for d in deals if d.get("gameID")]
-        lows_map = _batch_fetch_historical_lows(client, game_ids)
-
-    items: list[dict[str, Any]] = []
-    seen_apps: set[str] = set()
-    for d in deals:
-        app_id = str(d.get("steamAppID") or "")
-        if not app_id or app_id in seen_apps:
-            continue
-        seen_apps.add(app_id)
-
-        sale_usd = float(d.get("salePrice") or 0.0)
-        norm_usd = float(d.get("normalPrice") or sale_usd)
-        gid = str(d.get("gameID") or "")
-        hist_low_usd = lows_map.get(gid)
-        is_hist_low = hist_low_usd is not None and sale_usd <= hist_low_usd + 0.05
-
-        rating_pct = int(d.get("steamRatingPercent") or 0)
-        rating_zh = translate_steam_rating(d.get("steamRatingText"))
-
-        items.append(
-            {
-                "id": int(app_id),
-                "name": d.get("title", "Unknown"),
-                "discount_pct": round(float(d.get("savings") or 0.0)),
-                "final_price_twd": round(sale_usd * fx_rate),
-                "original_price_twd": round(norm_usd * fx_rate),
-                "historical_low_twd": round(hist_low_usd * fx_rate) if hist_low_usd is not None else None,
-                "is_hist_low": is_hist_low,
-                "rating_pct": rating_pct,
-                "rating_zh": rating_zh,
-                "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg",
-                "fallback_image": d.get("thumb") or "",
-                "url": f"https://store.steampowered.com/app/{app_id}",
-            }
-        )
-    return items
 
 
 def search_steam_candidates(query: str, limit: int = 5, timeout: float = 10.0) -> list[dict[str, Any]]:
@@ -300,58 +216,11 @@ def search_steam_game_zh(query: str, timeout: float = 10.0) -> dict[str, Any] | 
     return None
 
 
-STEAM_TOP_SELLERS_SEARCH_URL = "https://store.steampowered.com/search/results/"
-STEAM_APPDETAILS_URL = "https://store.steampowered.com/api/appdetails"
-
-
-def _batch_fetch_steam_prices_tw(client: httpx.Client, app_ids: list[int]) -> dict[int, dict[str, int]]:
-    """Batch-fetch Taiwan TWD prices & discounts from Steam appdetails (up to 50 per call)."""
-    prices: dict[int, dict[str, int]] = {}
-    unique_ids = [aid for aid in dict.fromkeys(app_ids) if aid]
-    for i in range(0, min(len(unique_ids), 60), 30):
-        chunk = unique_ids[i : i + 30]
-        try:
-            resp = client.get(
-                STEAM_APPDETAILS_URL,
-                params={
-                    "appids": ",".join(str(x) for x in chunk),
-                    "cc": "tw",
-                    "filters": "price_overview",
-                },
-            )
-            if resp.status_code == 200:
-                payload = resp.json()
-                for aid_str, info in payload.items():
-                    if not isinstance(info, dict) or not info.get("success"):
-                        continue
-                    data = info.get("data")
-                    if isinstance(data, dict) and "price_overview" in data:
-                        po = data["price_overview"]
-                        prices[int(aid_str)] = {
-                            "final_price_twd": round((po.get("final") or 0) / 100),
-                            "original_price_twd": round((po.get("initial") or 0) / 100),
-                            "discount_pct": int(po.get("discount_percent") or 0),
-                        }
-                    else:
-                        # Free-to-play or no price_overview
-                        prices[int(aid_str)] = {
-                            "final_price_twd": 0,
-                            "original_price_twd": 0,
-                            "discount_pct": 0,
-                        }
-        except Exception:
-            continue
-    return prices
-
-
-STEAM_REVIEWS_URL = "https://store.steampowered.com/appreviews/{app_id}"
-
-
 _HIST_LOW_CACHE: dict[int, tuple[float, float]] = {}
 _HIST_LOW_TTL_SEC = 21600.0  # 6 hours
 
 
-def _enrich_historical_lows_only(
+def enrich_historical_lows(
     app_ids: list[int],
     fx_rate: float,
     timeout: float = 5.0,
@@ -406,89 +275,55 @@ def _enrich_historical_lows_only(
     return result
 
 
-def _enrich_app_ratings_and_lows(
-    app_ids: list[int],
-    fx_rate: float,
-    timeout: float = 5.0,
-) -> dict[int, dict[str, Any]]:
-    """Concurrently fetch official Steam reviews (works for 100% of Steam games) + CheapShark historical lows."""
-    target_ids = [aid for aid in dict.fromkeys(app_ids) if aid][:16]
-    if not target_ids:
-        return {}
-
-    enriched: dict[int, dict[str, Any]] = {}
-    deal_info: dict[int, dict[str, Any]] = {}
-
-    def _lookup_one(aid: int) -> tuple[int, dict[str, Any], dict[str, Any] | None]:
-        rating_pct = 0
-        rating_zh = ""
-        cs_deal = None
-        with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as c:
-            # 1. Official Steam Reviews API (100% coverage for all Steam games/indies)
-            try:
-                sr = c.get(
-                    STEAM_REVIEWS_URL.format(app_id=aid),
-                    params={"json": "1", "language": "all", "num_per_page": "0"},
-                )
-                if sr.status_code == 200:
-                    qs = sr.json().get("query_summary") or {}
-                    total = int(qs.get("total_reviews") or 0)
-                    pos = int(qs.get("total_positive") or 0)
-                    if total > 0:
-                        rating_pct = round(pos / total * 100)
-                        rating_zh = translate_steam_rating(qs.get("review_score_desc"))
-            except Exception:
-                pass
-
-            # 2. CheapShark (best-effort for historical low)
-            try:
-                r = c.get(CHEAPSHARK_DEALS_URL, params={"steamAppID": str(aid), "storeID": "1"})
-                if r.status_code == 200:
-                    arr = r.json()
-                    if arr:
-                        cs_deal = arr[0]
-            except Exception:
-                pass
-
-        return aid, {"rating_pct": rating_pct, "rating_zh": rating_zh}, cs_deal
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        for aid, rev, cs_deal in pool.map(_lookup_one, target_ids):
-            enriched[aid] = {
-                "rating_pct": rev["rating_pct"],
-                "rating_zh": rev["rating_zh"],
-                "historical_low_twd": None,
-            }
-            if cs_deal:
-                deal_info[aid] = cs_deal
-
-    game_ids = [str(d.get("gameID", "")) for d in deal_info.values() if d.get("gameID")]
-    if game_ids:
-        with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as client:
-            lows_map = _batch_fetch_historical_lows(client, game_ids)
-        for aid, d in deal_info.items():
-            gid = str(d.get("gameID") or "")
-            hist_usd = lows_map.get(gid)
-            if hist_usd is not None:
-                enriched[aid]["historical_low_twd"] = round(hist_usd * fx_rate)
-
-    return enriched
-
-
-STEAM_GENRE_TAGS = {
+STEAM_GENRE_TAGS: dict[str, str] = {
+    # Co-op / Multiplayer / Social
     "online_coop": "3843",
-    "party": "7178",
     "coop": "1685",
+    "party": "7178",
+    "multiplayer": "3859",
+    "local_coop": "3841",
+    "funny": "4136",
+    # Popular Genres & Moods
     "horror": "1667",
     "survival": "1662",
     "open_world": "1695",
     "roguelike": "1716",
     "rpg": "122",
     "action": "19",
+    "adventure": "21",
     "indie": "492",
     "strategy": "9",
     "simulation": "599",
+    "fps": "1663",
+    "puzzle": "1664",
+    "sandbox": "3810",
+    "base_building": "7332",
+    "card_game": "1666",
+    "souls_like": "29482",
+    "story_rich": "1742",
+    "anime": "4085",
+    "casual": "597",
+    "racing": "699",
 }
+
+
+def resolve_steam_tag_ids(genres: str, max_tags: int = 5) -> str:
+    """Resolve comma-separated genre keys into deduplicated Steam tag IDs (AND intersection)."""
+    if not genres:
+        return ""
+    resolved: list[str] = []
+    seen: set[str] = set()
+    for raw in genres.split(","):
+        key = raw.strip()
+        if not key or key == "all":
+            continue
+        tag_id = STEAM_GENRE_TAGS.get(key)
+        if tag_id and tag_id not in seen:
+            seen.add(tag_id)
+            resolved.append(tag_id)
+            if len(resolved) >= max_tags:
+                break
+    return ",".join(resolved)
 
 
 STEAM_SORT_MAP = {
@@ -531,15 +366,15 @@ def fetch_steam_store_infinite(
         params["specials"] = "1"
     if filter_mode:
         params["filter"] = filter_mode
-    tag_id = STEAM_GENRE_TAGS.get(genre)
-    if tag_id:
-        params["tags"] = tag_id
+    tag_ids = resolve_steam_tag_ids(genre)
+    if tag_ids:
+        params["tags"] = tag_ids
     sort_by = STEAM_SORT_MAP.get(sort, "")
     if sort_by:
         params["sort_by"] = sort_by
 
     with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
-        resp = client.get(STEAM_TOP_SELLERS_SEARCH_URL, params=params)
+        resp = client.get(STEAM_STORE_SEARCH_RESULTS_URL, params=params)
         resp.raise_for_status()
         html = resp.json().get("results_html") or ""
 
@@ -620,210 +455,28 @@ def fetch_steam_store_infinite(
     return items[:limit]
 
 
-def fetch_steam_specials_by_genre(
-    genre: str,
-    fx_rate: float = 32.5,
-    limit: int = 20,
-    page: int = 0,
-    timeout: float = 15.0,
-) -> list[dict[str, Any]]:
-    """Fetch discounted Steam games filtered by official Steam genre tag (TW TWD + ratings + historical low)."""
-    tag_id = STEAM_GENRE_TAGS.get(genre)
-    if not tag_id:
-        return []
-
-    with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
-        resp = client.get(
-            STEAM_TOP_SELLERS_SEARCH_URL,
-            params={
-                "query": "",
-                "start": str(max(page, 0) * limit),
-                "count": str(limit),
-                "specials": "1",
-                "tags": tag_id,
-                "cc": "tw",
-                "l": "tchinese",
-                "json": "1",
-            },
-        )
-        resp.raise_for_status()
-        raw_items = resp.json().get("items") or []
-
-        parsed_ids: list[int] = []
-        temp_entries = []
-        for entry in raw_items[:limit]:
-            logo = entry.get("logo") or ""
-            match = re.search(r"/apps/(\d+)/", logo)
-            app_id = int(match.group(1)) if match else None
-            if app_id:
-                parsed_ids.append(app_id)
-                temp_entries.append((entry, app_id, logo))
-
-        price_map = _batch_fetch_steam_prices_tw(client, parsed_ids)
-        enrich_map = _enrich_app_ratings_and_lows(parsed_ids, fx_rate)
-
-    items: list[dict[str, Any]] = []
-    for entry, app_id, logo in temp_entries:
-        p = price_map.get(app_id)
-        e = enrich_map.get(app_id)
-        final_twd = p["final_price_twd"] if p else None
-        hist_twd = e["historical_low_twd"] if e else None
-        if hist_twd is not None and final_twd is not None and final_twd > 0:
-            hist_twd = min(hist_twd, final_twd)
-        is_hist_low = (
-            final_twd is not None
-            and final_twd > 0
-            and hist_twd is not None
-            and final_twd <= hist_twd + 5
-        )
-        items.append(
-            {
-                "id": app_id,
-                "name": entry.get("name", "Unknown"),
-                "discount_pct": p["discount_pct"] if p else 0,
-                "final_price_twd": final_twd,
-                "original_price_twd": p["original_price_twd"] if p else None,
-                "historical_low_twd": hist_twd,
-                "is_hist_low": is_hist_low,
-                "rating_pct": e["rating_pct"] if e else 0,
-                "rating_zh": e["rating_zh"] if e else "",
-                "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg",
-                "fallback_image": logo,
-                "url": f"https://store.steampowered.com/app/{app_id}",
-            }
-        )
-    return items
-
-
-def fetch_steam_top_sellers_tw(limit: int = 100, timeout: float = 15.0) -> list[dict[str, Any]]:
-    """Fetch official Steam Taiwan Top 100 Sellers with real Taiwan TWD prices and discounts."""
-    try:
-        with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
-            resp = client.get(
-                STEAM_TOP_SELLERS_SEARCH_URL,
-                params={
-                    "query": "",
-                    "start": "0",
-                    "count": str(min(limit, 100)),
-                    "filter": "topsellers",
-                    "cc": "tw",
-                    "l": "tchinese",
-                    "json": "1",
-                },
-            )
-            if resp.status_code == 200:
-                raw_items = resp.json().get("items") or []
-                parsed_ids: list[int] = []
-                temp_entries = []
-                for idx, entry in enumerate(raw_items[:limit], start=1):
-                    logo = entry.get("logo") or ""
-                    match = re.search(r"/apps/(\d+)/", logo)
-                    app_id = int(match.group(1)) if match else None
-                    if app_id:
-                        parsed_ids.append(app_id)
-                    temp_entries.append((idx, entry, app_id, logo))
-
-                price_map = _batch_fetch_steam_prices_tw(client, parsed_ids)
-                fx_rate = fetch_usd_to_twd_rate()
-                paid_ids = [
-                    aid for aid in parsed_ids if (price_map.get(aid) or {}).get("final_price_twd", 0) > 0
-                ]
-                enrich_map = _enrich_app_ratings_and_lows(paid_ids, fx_rate)
-                items: list[dict[str, Any]] = []
-                for idx, entry, app_id, logo in temp_entries:
-                    p = price_map.get(app_id) if app_id else None
-                    e = enrich_map.get(app_id) if app_id else None
-                    final_twd = p["final_price_twd"] if p else None
-                    hist_twd = e["historical_low_twd"] if e else None
-                    if hist_twd is not None and final_twd is not None and final_twd > 0:
-                        hist_twd = min(hist_twd, final_twd)
-                    is_hist_low = (
-                        final_twd is not None
-                        and final_twd > 0
-                        and hist_twd is not None
-                        and final_twd <= hist_twd + 5
-                    )
-                    items.append(
-                        {
-                            "rank": idx,
-                            "id": app_id or idx,
-                            "name": entry.get("name", "Unknown"),
-                            "discount_pct": p["discount_pct"] if p else 0,
-                            "final_price_twd": final_twd,
-                            "original_price_twd": p["original_price_twd"] if p else None,
-                            "historical_low_twd": hist_twd,
-                            "is_hist_low": is_hist_low,
-                            "rating_pct": e["rating_pct"] if e else 0,
-                            "rating_zh": e["rating_zh"] if e else "",
-                            "image": f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
-                            if app_id
-                            else logo,
-                            "fallback_image": logo,
-                            "url": f"https://store.steampowered.com/app/{app_id}" if app_id else None,
-                        }
-                    )
-                if items:
-                    return items
-    except Exception:
-        pass
-    fallback = fetch_steam_charts(limit=limit)["top_sellers"]
-    for idx, g in enumerate(fallback, start=1):
-        g["rank"] = idx
-    return fallback
-
-
-def fetch_steam_charts(limit: int = 30, timeout: float = 15.0) -> dict[str, list[dict[str, Any]]]:
-    """Fetch official Steam Taiwan Top Sellers and Specials (up to `limit` items each)."""
-    with httpx.Client(timeout=timeout, follow_redirects=True, headers=DEFAULT_HEADERS) as client:
-        resp = client.get(STEAM_FEATURED_URL)
-        resp.raise_for_status()
-        data = resp.json()
-
-    def _parse_featured(raw_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        parsed: list[dict[str, Any]] = []
-        seen: set[int] = set()
-        for item in raw_items:
-            app_id = item.get("id")
-            if app_id in seen:
-                continue
-            if app_id:
-                seen.add(app_id)
-            final_price = (item.get("final_price") or 0) / 100
-            orig_price = (item.get("original_price") or 0) / 100
-            parsed.append(
-                {
-                    "id": app_id,
-                    "name": item.get("name", "Unknown"),
-                    "discount_pct": int(item.get("discount_percent") or 0),
-                    "final_price_twd": round(final_price),
-                    "original_price_twd": round(orig_price),
-                    "image": item.get("large_capsule_image") or item.get("small_capsule_image"),
-                    "url": f"https://store.steampowered.com/app/{app_id}" if app_id else None,
-                }
-            )
-        return parsed[:limit]
-
-    top_sellers = _parse_featured(data.get("top_sellers", {}).get("items", []))
-    specials = _parse_featured(data.get("specials", {}).get("items", []))
-
-    return {
-        "top_sellers": top_sellers,
-        "specials": specials,
-    }
+_FX_CACHE: tuple[float, float] | None = None
+_FX_TTL_SEC = 3600.0  # 1 hour
 
 
 def fetch_usd_to_twd_rate(default: float = 32.5, timeout: float = 8.0) -> float:
-    """Fetch live USD -> TWD exchange rate (falls back to default if unavailable)."""
+    """Fetch live USD -> TWD exchange rate with 1-hour cache (falls back to default if unavailable)."""
+    global _FX_CACHE
+    now = time.time()
+    if _FX_CACHE and (now - _FX_CACHE[0]) < _FX_TTL_SEC:
+        return _FX_CACHE[1]
     try:
         with httpx.Client(timeout=timeout, headers=DEFAULT_HEADERS) as client:
             resp = client.get(FX_RATE_URL)
             if resp.status_code == 200:
                 rate = resp.json().get("rates", {}).get("TWD")
                 if rate:
-                    return float(rate)
+                    val = float(rate)
+                    _FX_CACHE = (now, val)
+                    return val
     except Exception:
         pass
-    return default
+    return _FX_CACHE[1] if _FX_CACHE else default
 
 
 def fetch_epic_free_games(timeout: float = 15.0) -> list[EpicFreeGame]:

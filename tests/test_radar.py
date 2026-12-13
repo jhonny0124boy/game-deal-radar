@@ -4,7 +4,13 @@ from pathlib import Path
 
 from src.game_radar.auth import create_session_token, hash_password, is_valid_session, verify_password
 from src.game_radar.cloud_storage import CloudStorage
-from src.game_radar.fetchers import parse_cheapshark_deals, parse_epic_free_payload, translate_steam_rating
+from src.game_radar.fetchers import (
+    _parse_twd_int,
+    parse_cheapshark_deals,
+    parse_epic_free_payload,
+    resolve_steam_tag_ids,
+    translate_steam_rating,
+)
 
 
 def test_parse_epic_free_payload() -> None:
@@ -69,6 +75,18 @@ def test_parse_cheapshark_and_cloud_storage_local(tmp_path: Path, monkeypatch) -
     assert latest[0]["current_price_usd"] == 7.49
 
 
+def test_resolve_steam_tag_ids_and_parse_twd() -> None:
+    assert resolve_steam_tag_ids("all") == ""
+    assert resolve_steam_tag_ids("online_coop") == "3843"
+    assert resolve_steam_tag_ids("online_coop, horror, online_coop, unknown_tag") == "3843,1667"
+    many_tags = "online_coop,coop,party,multiplayer,horror,survival,rpg"
+    assert len(resolve_steam_tag_ids(many_tags).split(",")) == 5
+
+    assert _parse_twd_int("NT$ 1,290.00") == 1290
+    assert _parse_twd_int("免費遊玩") == 0
+    assert _parse_twd_int(None) is None
+
+
 def test_admin_auth_and_write_protection(monkeypatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", "test-secret-key-at-least-32-bytes-long")
     pwd_hash = hash_password("MyStrongPass123!")
@@ -88,6 +106,10 @@ def test_admin_auth_and_write_protection(monkeypatch) -> None:
         return
 
     client = TestClient(app)
+    boot_res = client.get("/api/bootstrap")
+    assert boot_res.status_code == 200
+    assert "last_synced_at" in boot_res.json()
+
     # Unauthenticated visitor cannot write or sync
     assert client.post("/api/watchlist", json={"title": "Hades"}).status_code == 401
     assert client.delete("/api/watchlist?title=Hades").status_code == 401

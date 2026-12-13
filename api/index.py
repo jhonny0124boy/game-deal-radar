@@ -28,13 +28,23 @@ from src.game_radar.auth import (
 
 from src.game_radar.cloud_storage import CloudStorage
 from src.game_radar.fetchers import (
-    _enrich_historical_lows_only,
+    enrich_historical_lows,
     fetch_deals_for_game,
     fetch_epic_free_games,
     fetch_steam_store_infinite,
     fetch_usd_to_twd_rate,
     search_steam_candidates,
 )
+
+TW_TZ = timezone(timedelta(hours=8))
+
+
+def _to_tw_time_str(iso_str: str) -> str:
+    try:
+        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        return dt.astimezone(TW_TZ).strftime("%m/%d %H:%M")
+    except Exception:
+        return iso_str[:16].replace("T", " ")
 
 app = FastAPI(title="Game Deal Radar API", version="2.0.0")
 router = APIRouter()
@@ -123,9 +133,18 @@ def bootstrap() -> dict[str, Any]:
                     "fetched_at": "",
                 }
             )
+    timestamps = [
+        str(x.get("fetched_at") or "")
+        for x in (*deals, *epic_free)
+        if x.get("fetched_at")
+    ]
+    latest_iso = max(timestamps, default="")
+    last_synced_at = _to_tw_time_str(latest_iso) if latest_iso else ""
+
     return {
         "fx_rate": fx_rate,
         "storage_mode": storage.mode,
+        "last_synced_at": last_synced_at,
         "watchlist": watchlist,
         "deals": deals,
         "epic_free": epic_free,
@@ -182,17 +201,6 @@ def remove_watchlist(title: str = Query(..., min_length=1)) -> dict[str, str]:
     return {"status": "deleted", "title": title}
 
 
-TW_TZ = timezone(timedelta(hours=8))
-
-
-def _to_tw_time_str(iso_str: str) -> str:
-    try:
-        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
-        return dt.astimezone(TW_TZ).strftime("%m/%d %H:%M")
-    except Exception:
-        return iso_str[:16].replace("T", " ")
-
-
 @router.get("/history")
 def price_history(title: str = Query(..., min_length=1)) -> dict[str, Any]:
     fx_rate = fetch_usd_to_twd_rate()
@@ -222,7 +230,7 @@ def _attach_historical_lows(items: list[dict[str, Any]]) -> bool:
     if not paid_ids:
         return False
     fx_rate = fetch_usd_to_twd_rate()
-    lows = _enrich_historical_lows_only(paid_ids, fx_rate)
+    lows = enrich_historical_lows(paid_ids, fx_rate)
     enriched_any = False
     for x in items:
         hist_raw = lows.get(x["id"])
@@ -249,7 +257,6 @@ def charts_specials(
     response: Response,
     page: int = Query(0, ge=0),
     sort: str = Query("default"),
-    desc: bool = Query(True),
     genre: str = Query("all"),
 ) -> dict[str, Any]:
     global_start = page * 8
@@ -265,7 +272,7 @@ def charts_specials(
     items = block_items[offset : offset + 8]
     ok = _attach_historical_lows(items)
     response.headers["Cache-Control"] = "public, s-maxage=300, stale-while-revalidate=900" if ok else "no-store"
-    return {"page": page, "sort": sort, "desc": desc, "genre": genre, "items": items}
+    return {"page": page, "sort": sort, "genre": genre, "items": items}
 
 
 # Mount under both /api and root so local dev and Vercel rewrites both resolve cleanly

@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from src.game_radar.schemas import EpicFreeGame, GameDealSnapshot, WatchlistItem
+from src.game_radar.schemas import EpicFreeGame, GameDealSnapshot
 
 
 def _default_local_store_path() -> Path:
