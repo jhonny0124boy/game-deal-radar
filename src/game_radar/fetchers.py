@@ -583,34 +583,45 @@ def fetch_deals_for_game(title: str, timeout: float = 15.0) -> list[GameDealSnap
 
         snapshots = parse_cheapshark_deals(title, deals_payload, historical_low=historical_low)
 
-        # 3. Fallback to official Steam Store Search result (covers Software like Wallpaper Engine & new releases)
-        if not snapshots and steam_match and steam_app_id:
+        # 3. Prefer official Steam Taiwan price & title when Steam store match is found;
+        #    use CheapShark solely for historical-low enrichment and Epic Games deals.
+        if steam_match and steam_app_id:
             price_info = steam_match.get("price") or {}
-            final_twd = (price_info.get("final") or 0) / 100
-            initial_twd = (price_info.get("initial") or final_twd * 100) / 100
-            fx_rate = fetch_usd_to_twd_rate()
-            discount_pct = (
-                round((1 - final_twd / initial_twd) * 100)
-                if initial_twd > 0 and final_twd < initial_twd
-                else 0
-            )
-            snapshots.append(
-                GameDealSnapshot(
+            has_tw_price = isinstance(price_info, dict) and ("final" in price_info or "initial" in price_info)
+            has_cs_steam = any(s.store == "Steam" for s in snapshots)
+
+            if has_tw_price or not has_cs_steam:
+                final_twd = (price_info.get("final") or 0) / 100
+                initial_twd = (price_info.get("initial") or price_info.get("final") or 0) / 100
+                fx_rate = fetch_usd_to_twd_rate()
+                discount_pct = (
+                    round((1 - final_twd / initial_twd) * 100)
+                    if initial_twd > 0 and final_twd < initial_twd
+                    else 0
+                )
+                cur_usd = round(final_twd / fx_rate, 4)
+                norm_usd = round(initial_twd / fx_rate, 4)
+                clamped_hist = (
+                    round(min(historical_low, cur_usd), 4)
+                    if (historical_low is not None and final_twd > 0)
+                    else None
+                )
+                steam_snap = GameDealSnapshot(
                     query_title=title,
                     matched_title=display_name or title,
                     store="Steam",
-                    current_price_usd=round(final_twd / fx_rate, 2),
-                    normal_price_usd=round(initial_twd / fx_rate, 2),
-                    historical_low_usd=None,
+                    current_price_usd=cur_usd,
+                    normal_price_usd=norm_usd,
+                    historical_low_usd=clamped_hist,
                     discount_pct=discount_pct,
                     deal_url=f"https://store.steampowered.com/app/{steam_app_id}",
-                    thumb_url=steam_match.get("tiny_image"),
+                    thumb_url=f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{steam_app_id}/header.jpg",
                 )
-            )
-            return snapshots
-
-        # Preserve Chinese display name if user searched in Chinese
-        if display_name and any("\u4e00" <= ch <= "\u9fff" for ch in title):
-            for snap in snapshots:
-                snap.matched_title = display_name
+                snapshots = [steam_snap, *(s for s in snapshots if s.store != "Steam")]
+            else:
+                for snap in snapshots:
+                    if display_name:
+                        snap.matched_title = display_name
+                    if snap.historical_low_usd is not None and snap.current_price_usd > 0:
+                        snap.historical_low_usd = min(snap.historical_low_usd, snap.current_price_usd)
         return snapshots

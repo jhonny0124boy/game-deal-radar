@@ -97,6 +97,67 @@ def test_cached_historical_lows(monkeypatch) -> None:
     assert lows == {5589670: 80}
 
 
+def test_fetch_deals_prefers_steam_tw_price_and_title(monkeypatch) -> None:
+    import httpx
+    from src.game_radar import fetchers
+
+    monkeypatch.setattr(
+        fetchers,
+        "search_steam_game_zh",
+        lambda title, timeout=15.0: {
+            "id": 3695460,
+            "name": "PUKEY GODDESS SHOT TRICK",
+            "price": {"final": 9900, "initial": 9900},
+        },
+    )
+    monkeypatch.setattr(fetchers, "fetch_usd_to_twd_rate", lambda: 32.5)
+
+    class _FakeResp:
+        def __init__(self, payload):
+            self.status_code = 200
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None):
+            if "deals" in url:
+                return _FakeResp(
+                    [
+                        {
+                            "storeID": "1",
+                            "title": "Drunken Goddess Reflux",
+                            "salePrice": "4.99",
+                            "normalPrice": "4.99",
+                            "savings": "0",
+                            "dealID": "xyz",
+                            "gameID": "999",
+                        }
+                    ]
+                )
+            return _FakeResp({"cheapestPriceEver": {"price": "4.99"}})
+
+    monkeypatch.setattr(httpx, "Client", _FakeClient)
+    snaps = fetchers.fetch_deals_for_game("PUKEY GODDESS SHOT TRICK")
+    assert len(snaps) == 1
+    assert snaps[0].matched_title == "PUKEY GODDESS SHOT TRICK"
+    assert round(snaps[0].current_price_usd * 32.5) == 99
+    assert snaps[0].historical_low_usd is not None
+    assert round(snaps[0].historical_low_usd * 32.5) == 99
+    assert snaps[0].discount_pct == 0
+    assert snaps[0].deal_url == "https://store.steampowered.com/app/3695460"
+
+
 def test_admin_auth_and_write_protection(monkeypatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", "test-secret-key-at-least-32-bytes-long")
     pwd_hash = hash_password("MyStrongPass123!")

@@ -1085,7 +1085,7 @@
         const cur = toTwd(d.current_price_usd);
         const norm = toTwd(d.normal_price_usd);
         const hist = d.historical_low_usd != null ? toTwd(d.historical_low_usd) : null;
-        const isLow = hist != null && cur <= hist + 5;
+        const isLow = d.discount_pct > 0 && hist != null && cur <= hist + 5;
         const idKey = d.matched_title.toLowerCase();
         const priceText = cur === 0 && norm === 0 ? "免費遊玩" : `NT$ ${cur.toLocaleString()}`;
         const discountText = d.discount_pct > 0 ? `-${d.discount_pct}%` : "";
