@@ -1372,7 +1372,7 @@
           <button class="genre-pill ${state.genres.length === 0 ? "active" : ""}" data-genre="all">全部類型</button>
           ${visibleGenres.map(([val, label]) => `<button class="genre-pill ${state.genres.includes(val) ? "active" : ""}" data-genre="${val}">${label}</button>`).join("")}
           <button class="genre-pill pill-more" id="toggleGenresBtn">${expanded ? "收合標籤" : `更多標籤 (+${extraCount})`}</button>
-          ${state.genres.length > 0 ? `<button class="genre-pill pill-clear" id="clearGenresBtn">${state.genres.length > 1 ? `已選 ${state.genres.length} 項（交集）· 清除` : "已選 1 項 · 清除"}</button>` : ""}
+          ${state.genres.length > 0 ? `<button class="genre-pill pill-clear" id="clearGenresBtn">清除篩選 (${state.genres.length})</button>` : ""}
         </div>`;
     }
 
