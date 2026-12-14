@@ -478,7 +478,7 @@
     </div>
 
     <button id="syncBtn" class="btn btn-primary btn-full" style="display:none;">同步最新資料</button>
-    <div id="readonlyBadge" class="storage-pill" style="margin-top:0;display:none;">唯讀展示模式</div>
+    <div id="readonlyBadge" class="storage-pill" style="margin-top:0;display:flex;align-items:center;justify-content:center;height:40px;padding:0 0.75rem;">唯讀展示模式</div>
 
     <div class="nav-label">NAVIGATION</div>
     <nav class="nav-list">
@@ -787,7 +787,7 @@
 
     function updateAuthUI() {
       $("syncBtn").style.display = state.isAdmin ? "inline-flex" : "none";
-      $("readonlyBadge").style.display = state.isAdmin ? "none" : "block";
+      $("readonlyBadge").style.display = state.isAdmin ? "none" : "flex";
       $("authBtn").textContent = state.isAdmin ? "登出管理員" : "管理員登入";
     }
 
@@ -836,12 +836,15 @@
 
     async function loadBootstrap() {
       try {
-        const [authData, data] = await Promise.all([
-          fetch("/api/auth/status", { credentials: "same-origin" }).then((r) => r.json()).catch(() => ({ authenticated: false })),
-          api("/api/bootstrap"),
-        ]);
-        state.isAdmin = Boolean(authData.authenticated);
-        updateAuthUI();
+        const authPromise = fetch("/api/auth/status", { credentials: "same-origin" })
+          .then((r) => r.json())
+          .catch(() => ({ authenticated: false }))
+          .then((authData) => {
+            state.isAdmin = Boolean(authData.authenticated);
+            updateAuthUI();
+            return authData;
+          });
+        const [, data] = await Promise.all([authPromise, api("/api/bootstrap")]);
         state.fxRate = data.fx_rate || 32.5;
         state.storageMode = data.storage_mode || "local";
         state.lastSyncedAt = data.last_synced_at || "";
