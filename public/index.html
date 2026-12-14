@@ -567,6 +567,7 @@
   <script>
     const state = {
       page: "watchlist",
+      bootstrapping: true,
       isAdmin: false,
       fxRate: 32.5,
       storageMode: "local",
@@ -634,7 +635,7 @@
     const toTwd = (usd) => Math.round(Number(usd || 0) * state.fxRate);
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 
-    function renderSkeletonGrid(count = 8) {
+    function renderSkeletonGrid(count = 8, gridClass = "grid") {
       const card = `
         <div class="card skeleton-card">
           <div class="skeleton-cover"></div>
@@ -643,7 +644,7 @@
           <div class="skeleton-line" style="width:65%;margin-bottom:0.8rem;"></div>
           <div class="skeleton-line" style="width:100%;height:34px;margin-bottom:0;"></div>
         </div>`;
-      return `<div class="grid">${Array.from({ length: count }, () => card).join("")}</div>`;
+      return `<div class="${gridClass}">${Array.from({ length: count }, () => card).join("")}</div>`;
     }
 
     function showToast(msg) {
@@ -852,8 +853,10 @@
         const syncPill = $("lastSyncPill");
         syncPill.style.display = "block";
         syncPill.textContent = state.lastSyncedAt ? `上次同步：${state.lastSyncedAt}` : "尚未同步";
+        state.bootstrapping = false;
         render();
       } catch (e) {
+        state.bootstrapping = false;
         $("appRoot").innerHTML = `<div class="empty-box">資料載入失敗，請重新整理頁面。</div>`;
         showToast("載入失敗：" + e.message);
       }
@@ -1071,6 +1074,12 @@
     }
 
     function buildWatchlistResultsParts() {
+      if (state.bootstrapping) {
+        return {
+          badgesHtml: `<span class="badge">載入中...</span>`,
+          gridHtml: renderSkeletonGrid(8),
+        };
+      }
       const list = getFilteredWatchlist();
       const cards = list.map((d) => {
         const cur = toTwd(d.current_price_usd);
@@ -1222,12 +1231,12 @@
             ${state.lastSyncedAt ? `<span class="badge" style="color:var(--text-secondary);">更新於 ${esc(state.lastSyncedAt)}</span>` : ""}
           </div>
         </div>
-        ${freeNow.length ? `<div class="grid grid-3">${freeNow.map((g) => cardHtml(g, true)).join("")}</div>` : `<div class="empty-box">尚未同步到本週限免資料，請點左側「同步最新資料」。</div>`}
+        ${state.bootstrapping ? renderSkeletonGrid(3, "grid grid-3") : freeNow.length ? `<div class="grid grid-3">${freeNow.map((g) => cardHtml(g, true)).join("")}</div>` : `<div class="empty-box">尚未同步到本週限免資料，請點左側「同步最新資料」。</div>`}
         <div style="height:1.5rem"></div>
         <div class="section-head">
           <div class="section-title">下週限免預告 <span class="badge">${upcoming.length} 款</span></div>
         </div>
-        ${upcoming.length ? `<div class="grid grid-3">${upcoming.map((g) => cardHtml(g, false)).join("")}</div>` : `<div class="empty-box">目前沒有下週預告資料。</div>`}
+        ${state.bootstrapping ? renderSkeletonGrid(3, "grid grid-3") : upcoming.length ? `<div class="grid grid-3">${upcoming.map((g) => cardHtml(g, false)).join("")}</div>` : `<div class="empty-box">目前沒有下週預告資料。</div>`}
       `;
     }
 
@@ -1535,7 +1544,7 @@
     $("loginSubmitBtn").onclick = submitLogin;
     $("adminPwdInput").onkeydown = (e) => { if (e.key === "Enter") submitLogin(); };
     $("syncBtn").onclick = syncAll;
-    $("appRoot").innerHTML = renderSkeletonGrid(8);
+    render();
     loadBootstrap();
   </script>
 </body>
