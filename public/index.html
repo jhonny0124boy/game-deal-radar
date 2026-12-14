@@ -1101,7 +1101,7 @@
         const inSquad = Boolean(state.squadMap[idKey]);
         return `
           <div class="card">
-            <div class="cover">${d.thumb_url ? `<img src="${esc(d.thumb_url)}" alt="${esc(d.matched_title)}" loading="lazy"/>` : ""}</div>
+            <div class="cover">${d.thumb_url ? `<img src="${esc(d.thumb_url)}" alt="${esc(d.matched_title)}" loading="lazy" onerror="this.style.display='none';"/>` : ""}</div>
             <div class="game-title" title="${esc(d.matched_title)}">${esc(d.matched_title)}</div>
             <div class="price-row">
               ${cur === 0 && norm === 0

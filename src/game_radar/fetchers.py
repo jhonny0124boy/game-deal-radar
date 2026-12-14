@@ -615,7 +615,8 @@ def fetch_deals_for_game(title: str, timeout: float = 15.0) -> list[GameDealSnap
                     historical_low_usd=clamped_hist,
                     discount_pct=discount_pct,
                     deal_url=f"https://store.steampowered.com/app/{steam_app_id}",
-                    thumb_url=f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{steam_app_id}/header.jpg",
+                    thumb_url=steam_match.get("tiny_image")
+                    or f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{steam_app_id}/header.jpg",
                 )
                 snapshots = [steam_snap, *(s for s in snapshots if s.store != "Steam")]
             else:
